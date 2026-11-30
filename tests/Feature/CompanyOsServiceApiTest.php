@@ -90,6 +90,8 @@ class CompanyOsServiceApiTest extends TestCase
         $this->sale(['amount' => 9999, 'approval_status' => Sale::APPROVAL_PENDING]);
         $this->sale(['amount' => 300, 'is_refunded' => true, 'refunded_at' => '2026-11-10 12:00:00', 'status' => Sale::STATUS_REFUNDED]);
         $this->sale(['amount' => 700, 'sale_date' => '2026-10-20']);
+        // Chargeback: excluded from booked; counted at its chargeback amount
+        $this->sale(['amount' => 200, 'is_chargeback' => true, 'chargeback_at' => '2026-11-12 09:00:00', 'chargeback_amount' => 150, 'status' => Sale::STATUS_CHARGEBACK]);
 
         // Sale-linked receipt (counts as received) + standalone invoice with a partial payment (overdue)
         Invoice::create(['sale_id' => 1, 'invoice_number' => 'R-1', 'amount' => 400, 'issued_at' => '2026-11-03', 'status' => Invoice::STATUS_ISSUED, 'client_name' => 'A']);
@@ -109,6 +111,8 @@ class CompanyOsServiceApiTest extends TestCase
         $this->assertSame(1000.0, (float) $data['sales']['completed_revenue']);
         $this->assertSame(600.0, (float) $data['sales']['received']);
         $this->assertSame(300.0, (float) $data['sales']['refunds_total']);
+        $this->assertSame(150.0, (float) $data['sales']['chargebacks_total']);
+        $this->assertSame(1, $data['sales']['chargebacks_count']);
         $this->assertSame(1, $data['sales']['awaiting_approval_count']);
         $this->assertSame(250.0, (float) $data['ppc']['spend']);
         $this->assertSame(350.0, (float) $data['ppc']['net_cash']);
@@ -143,8 +147,10 @@ class CompanyOsServiceApiTest extends TestCase
         $sale->update(['approval_status' => Sale::APPROVAL_APPROVED]);
         $sale->update(['is_refunded' => true, 'refunded_at' => now()]);
 
+        $sale->update(['is_chargeback' => true, 'chargeback_at' => now()]);
+
         $this->assertSame(
-            ['sale.submitted', 'sale.approved', 'sale.refunded'],
+            ['sale.submitted', 'sale.approved', 'sale.refunded', 'sale.chargeback'],
             OutboxEvent::query()->orderBy('id')->pluck('type')->all()
         );
         $this->assertSame(1000.0, (float) OutboxEvent::query()->first()->payload['amount']);
@@ -277,6 +283,10 @@ class CompanyOsServiceApiTest extends TestCase
             $table->string('approval_status')->default('pending_approval');
             $table->boolean('is_refunded')->default(false);
             $table->timestamp('refunded_at')->nullable();
+            $table->decimal('refunded_amount', 12, 2)->nullable();
+            $table->boolean('is_chargeback')->default(false);
+            $table->timestamp('chargeback_at')->nullable();
+            $table->decimal('chargeback_amount', 12, 2)->nullable();
             $table->boolean('is_ppc')->default(false);
             $table->boolean('is_draft')->default(false);
             $table->timestamps();
