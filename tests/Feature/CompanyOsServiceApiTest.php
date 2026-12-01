@@ -304,6 +304,56 @@ class CompanyOsServiceApiTest extends TestCase
         $this->assertNotNull($lead->id);
     }
 
+    // ── lead stats (CompanyOS leads dashboard) ──────────────────────────────
+
+    public function test_lead_stats_count_pakistan_days_brands_channels_and_campaigns(): void
+    {
+        DB::table('brands')->insert([['id' => 1, 'name' => 'orbit'], ['id' => 2, 'name' => 'other']]);
+        $make = function (array $attrs, string $createdUtc) {
+            $lead = Lead::create($attrs + ['status' => 'new_lead']);
+            DB::table('leads')->where('id', $lead->id)->update(['created_at' => $createdUtc]);
+
+            return $lead;
+        };
+        // 20:00 UTC on the 14th is 01:00 PKT on the 15th.
+        $make(['name' => 'A', 'brand_id' => 1, 'channel' => 'ppc', 'campaign' => 'pub-us', 'tracking' => ['platform' => 'google']], '2026-11-14 20:00:00');
+        $make(['name' => 'B', 'brand_id' => 1, 'channel' => 'seo'], '2026-11-14 18:00:00');
+        $c = $make(['name' => 'C', 'brand_id' => 2, 'channel' => 'ppc', 'campaign' => 'pub-us'], '2026-11-15 09:00:00');
+        LeadActivity::create(['lead_id' => $c->id, 'type' => 'contact', 'body' => 'Called']);
+        $make(['name' => 'Outside', 'brand_id' => 1, 'channel' => 'ppc'], '2026-11-13 18:00:00');
+
+        $res = $this->getJson('/api/v1/service/leads/stats?from=2026-11-14&to=2026-11-15', $this->auth())->assertOk();
+
+        $res->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.period.timezone', 'Asia/Karachi')
+            ->assertJsonPath('data.by_day.0', ['date' => '2026-11-14', 'count' => 1])
+            ->assertJsonPath('data.by_day.1', ['date' => '2026-11-15', 'count' => 2])
+            ->assertJsonPath('data.by_channel.ppc', 2)
+            ->assertJsonPath('data.by_channel.seo', 1)
+            ->assertJsonPath('data.by_brand.0.brand_name', 'orbit')
+            ->assertJsonPath('data.by_brand.0.count', 2)
+            ->assertJsonPath('data.by_brand.0.by_channel.seo', 1)
+            ->assertJsonPath('data.top_campaigns.0', ['campaign' => 'pub-us', 'channel' => 'ppc', 'count' => 2])
+            ->assertJsonPath('data.not_contacted', 2)
+            ->assertJsonPath('data.recent.0.name', 'C')
+            ->assertJsonPath('data.recent.1.platform', 'google');
+
+        $this->getJson('/api/v1/service/leads/stats?from=2026-11-14&to=2026-11-15&brand_id=1&channel=ppc', $this->auth())
+            ->assertOk()->assertJsonPath('data.total', 1);
+
+        $this->getJson('/api/v1/service/leads?from=2026-11-14&to=2026-11-15', $this->auth())
+            ->assertOk()->assertJsonPath('data.0.brand.name', 'other');
+    }
+
+    public function test_lead_stats_validates_and_needs_the_key(): void
+    {
+        $this->getJson('/api/v1/service/leads/stats?from=2026-11-01&to=2026-11-02')->assertStatus(401);
+        $this->getJson('/api/v1/service/leads/stats', $this->auth())->assertStatus(422);
+        $this->getJson('/api/v1/service/leads/stats?from=2026-01-01&to=2026-11-02', $this->auth())
+            ->assertStatus(422)->assertJsonPath('error.code', 'RANGE_TOO_LONG');
+        $this->getJson('/api/v1/service/leads/stats?from=2026-11-01&to=2026-11-02&tz=Mars/Base', $this->auth())->assertStatus(422);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private function auth(): array

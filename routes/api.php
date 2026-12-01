@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\Service\ServiceDataController;
 use App\Http\Controllers\Api\Service\ServiceEventController;
 use App\Http\Controllers\Api\Service\ServiceLeadController;
+use App\Http\Controllers\Api\Service\ServiceLeadStatsController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Http\Request;
@@ -48,6 +49,7 @@ Route::middleware(['service.key', 'throttle:120,1'])->prefix('v1/service')->grou
     Route::get('summary', [ServiceDataController::class, 'summary']);
     Route::get('sales', [ServiceDataController::class, 'sales']);
     Route::get('leads', [ServiceDataController::class, 'leads']);
+    Route::get('leads/stats', ServiceLeadStatsController::class);
     Route::get('leads/{lead}', [ServiceLeadController::class, 'show'])->whereNumber('lead');
     Route::get('invoices', [ServiceDataController::class, 'invoices']);
     Route::get('expenses', [ServiceDataController::class, 'expenses']);

@@ -96,7 +96,7 @@ class ServiceDataController extends Controller
             return $errors;
         }
 
-        $query = Lead::query()->with('team:id,name')->orderByDesc('id');
+        $query = Lead::query()->with(['team:id,name', 'brand:id,name'])->orderByDesc('id');
 
         if ($request->boolean('follow_up_due')) {
             $query->whereNotNull('follow_up_at')
@@ -115,6 +115,7 @@ class ServiceDataController extends Controller
             'name' => $l->name,
             'company' => $l->company,
             'source' => $l->source,
+            'brand' => $l->brand ? ['id' => $l->brand->id, 'name' => $l->brand->name] : null,
             'channel' => $l->channel,
             'campaign' => $l->campaign,
             'status' => $l->status,

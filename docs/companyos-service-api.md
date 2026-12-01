@@ -48,7 +48,8 @@ Rate limit: 120 requests per minute.
 |---|---|---|---|
 | GET | `/summary` | `from`, `to` (max 366 days) | Company figures for the range (below) |
 | GET | `/sales` | `from`, `to`, `approval_status`, `status`, `team_id`, paging | Submitted sales (drafts excluded) by `sale_date` |
-| GET | `/leads` | `status`, `source`, `from`/`to` (created), `follow_up_due=1`, paging | Leads |
+| GET | `/leads` | `status`, `source`, `from`/`to` (created), `follow_up_due=1`, paging | Leads (with brand, channel, campaign) |
+| GET | `/leads/stats` | `from`, `to` (required, max 93 days), `tz` (default `Asia/Karachi`), `brand_id`, `channel` (`unknown` = not recorded) | New leads by channel, brand (with channel split), day (in `tz`), status; top campaigns; not-contacted count; follow-ups due; 10 most recent |
 | GET | `/invoices` | `status=unpaid` (default) \| `overdue` \| `all`, paging | Invoices with `amount_paid`, `amount_due` |
 | GET | `/expenses` | `from`, `to`, `category`, paging | Office expenses (PKR) |
 | GET | `/users` | paging | CRM users: name, email, role, team, account status |
