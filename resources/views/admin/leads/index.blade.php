@@ -35,6 +35,14 @@
             @endforeach
         </select>
 
+        <select id="filter-ai" class="form-select form-select-sm" style="width:auto" title="Leads the AI sales assistant has talked to">
+            <option value="">AI: all leads</option>
+            <option value="any">AI: most interested first</option>
+            <option value="hot">AI: Hot only</option>
+            <option value="warm">AI: Warm only</option>
+            <option value="cold">AI: Cold only</option>
+        </select>
+
         <div class="form-check form-check-inline mb-0">
             <input class="form-check-input" type="checkbox" id="filter-overdue" value="1">
             <label class="form-check-label small" for="filter-overdue">Overdue follow-ups</label>
@@ -110,6 +118,7 @@
                         d.team_id  = $('#filter-team').val();
                         d.status   = $('#filter-status').val();
                         d.channel  = $('#filter-channel').val();
+                        d.ai       = $('#filter-ai').val();
                         d.overdue_follow_up = $('#filter-overdue').is(':checked') ? 1 : 0;
                     }
                 },
@@ -207,7 +216,7 @@
                 }
             });
 
-            $('#filter-team, #filter-status, #filter-channel, #filter-overdue').on('change', function () {
+            $('#filter-team, #filter-status, #filter-channel, #filter-ai, #filter-overdue').on('change', function () {
                 table.draw();
             });
         });

@@ -54,6 +54,15 @@ class LeadController extends Controller
         if ($request->filled('channel') && array_key_exists($request->channel, LeadChannel::LABELS)) {
             $query->where('channel', $request->channel);
         }
+        // AI sales assistant: "any" = every lead it has scored, most interested first.
+        if ($request->filled('ai')) {
+            if (in_array($request->ai, Lead::AI_SCORES, true)) {
+                $query->where('ai_score', $request->ai);
+            } else {
+                $query->whereNotNull('ai_score');
+            }
+            $query->orderByRaw("FIELD(ai_score, 'hot', 'warm', 'cold')")->orderByDesc('ai_interest');
+        }
 
         $canDelete = AuthScope::isAdminOrManager();
 
@@ -74,6 +83,15 @@ class LeadController extends Controller
                     $html .= ' <span class="badge bg-danger">Follow-up overdue</span>';
                 } elseif ($lead->follow_up_at) {
                     $html .= ' <span class="badge bg-light text-dark border">' . e($lead->follow_up_at->format('d M')) . '</span>';
+                }
+                if ($lead->ai_score) {
+                    $color = ['hot' => 'danger', 'warm' => 'warning text-dark', 'cold' => 'secondary'][$lead->ai_score] ?? 'secondary';
+                    $title = e(\Illuminate\Support\Str::limit((string) $lead->ai_summary, 200));
+                    $html .= ' <span class="badge bg-'.$color.'" title="'.$title.'"><i class="bi bi-robot"></i> '.e(strtoupper($lead->ai_score))
+                        .($lead->ai_interest !== null ? ' '.(int) $lead->ai_interest : '').'</span>';
+                    if ($lead->ai_meeting_at) {
+                        $html .= ' <span class="badge bg-success"><i class="bi bi-calendar-check"></i> '.e($lead->ai_meeting_at->copy()->setTimezone('Asia/Karachi')->format('d M h:i A')).'</span>';
+                    }
                 }
 
                 return $html;

@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\Validator;
 
 /**
  * One lead in detail (read key), and the single write CompanyOS may do on a lead:
- * add an activity note and optionally set the follow-up date (action key).
+ * add an activity note and optionally set the follow-up date, and record the AI sales
+ * assistant's view of the lead (action key).
  * Writes only happen after a person approves the agent's proposal in CompanyOS.
  */
 class ServiceLeadController extends Controller
@@ -125,7 +126,68 @@ class ServiceLeadController extends Controller
                     'created_at' => optional($a->created_at)->toIso8601String(),
                 ])->values()
                 : [],
+            'ai' => [
+                'score' => $l->ai_score,
+                'interest' => $l->ai_interest,
+                'stage' => $l->ai_stage,
+                'summary' => $l->ai_summary,
+                'next_step' => $l->ai_next_step,
+                'meeting_at' => optional($l->ai_meeting_at)->toIso8601String(),
+                'meeting_note' => $l->ai_meeting_note,
+                'updated_at' => optional($l->ai_updated_at)->toIso8601String(),
+            ],
             'created_at' => optional($l->created_at)->toIso8601String(),
         ];
+    }
+
+    /**
+     * POST /api/v1/service/actions/leads/{lead}/ai-insight
+     * What the CompanyOS AI sales assistant learned from its email conversation with the lead.
+     * Body: { score: hot|warm|cold, interest: 0-100, stage, summary, next_step?, meeting_at?: ISO-8601,
+     *         meeting_note?, status?: contacted|follow_up }
+     * status only moves a lead forward from new_lead/contacted; a salesperson's own status is never overwritten.
+     */
+    public function aiInsight(Request $request, Lead $lead): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'score' => 'required|in:'.implode(',', Lead::AI_SCORES),
+            'interest' => 'required|integer|min:0|max:100',
+            'stage' => 'required|in:'.implode(',', Lead::AI_STAGES),
+            'summary' => 'required|string|max:2000',
+            'next_step' => 'nullable|string|max:255',
+            'meeting_at' => 'nullable|date',
+            'meeting_note' => 'nullable|string|max:255',
+            'status' => 'nullable|in:contacted,follow_up',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['error' => [
+                'code' => 'VALIDATION_FAILED',
+                'message' => 'Invalid request body.',
+                'details' => $validator->errors()->toArray(),
+            ]], 422);
+        }
+        $d = $validator->validated();
+
+        $meetingAt = ! empty($d['meeting_at']) ? \Carbon\Carbon::parse($d['meeting_at'])->utc() : null;
+        $updates = [
+            'ai_score' => $d['score'],
+            'ai_interest' => $d['interest'],
+            'ai_stage' => $d['stage'],
+            'ai_summary' => $d['summary'],
+            'ai_next_step' => $d['next_step'] ?? null,
+            'ai_meeting_at' => $meetingAt,
+            'ai_meeting_note' => $d['meeting_note'] ?? null,
+            'ai_updated_at' => now(),
+        ];
+        if (! empty($d['status']) && in_array($lead->status, ['new_lead', 'contacted'], true) && $lead->status !== $d['status']) {
+            $updates['status'] = $d['status'];
+        }
+        if ($meetingAt) {
+            // The meeting day becomes the follow-up date, so it shows in the CRM's follow-up views.
+            $updates['follow_up_at'] = $meetingAt->copy()->setTimezone('Asia/Karachi')->toDateString();
+        }
+        $lead->update($updates);
+
+        return response()->json(['data' => $this->present($lead->fresh(['team:id,name', 'brand:id,name', 'assignedUser:id,name,email']))]);
     }
 }

@@ -63,6 +63,7 @@ Route::middleware('throttle:60,1')->post('v1/intake/lead', [LeadIntakeController
 // CompanyOS approved agent actions — separate key (COMPANYOS_ACTION_KEY). Every call is audited in CompanyOS.
 Route::middleware(['service.key:action', 'throttle:60,1'])->prefix('v1/service/actions')->group(function () {
     Route::post('leads/{lead}/activity', [ServiceLeadController::class, 'addActivity'])->whereNumber('lead');
+    Route::post('leads/{lead}/ai-insight', [ServiceLeadController::class, 'aiInsight'])->whereNumber('lead');
 });
 
 // Public API - no token required

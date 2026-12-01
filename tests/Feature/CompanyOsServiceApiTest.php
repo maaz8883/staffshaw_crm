@@ -295,6 +295,46 @@ class CompanyOsServiceApiTest extends TestCase
             ->assertJsonPath('error.code', 'VALIDATION_FAILED');
     }
 
+    public function test_ai_insight_needs_the_action_key_and_records_score_stage_and_meeting(): void
+    {
+        $lead = Lead::create(['name' => 'Sara Khan', 'email' => 'sara@example.test', 'status' => 'new_lead']);
+        $url = "/api/v1/service/actions/leads/{$lead->id}/ai-insight";
+        $payload = [
+            'score' => 'hot',
+            'interest' => 88,
+            'stage' => 'meeting',
+            'summary' => 'Finished 60k-word memoir, wants editing and Amazon publishing before March.',
+            'next_step' => 'Call before the meeting to confirm the package.',
+            'meeting_at' => '2026-11-17T15:00:00-05:00', // 3 PM New York = 01:00 PKT on the 18th
+            'meeting_note' => 'Zoom call about the publishing package',
+            'status' => 'follow_up',
+        ];
+
+        $this->postJson($url, $payload, $this->auth())->assertStatus(401); // read key is not enough
+
+        $this->postJson($url, $payload, ['X-Service-Key' => self::ACTION_KEY])
+            ->assertOk()
+            ->assertJsonPath('data.ai.score', 'hot')
+            ->assertJsonPath('data.ai.interest', 88)
+            ->assertJsonPath('data.ai.stage', 'meeting');
+
+        $lead->refresh();
+        $this->assertSame('follow_up', $lead->status);
+        $this->assertSame('2026-11-17 20:00:00', $lead->ai_meeting_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-18', $lead->follow_up_at->toDateString());
+        $this->assertNotNull($lead->ai_updated_at);
+
+        // A salesperson's own status is never overwritten.
+        $lead->update(['status' => 'proposal']);
+        $this->postJson($url, ['score' => 'warm', 'interest' => 60, 'stage' => 'talking', 'summary' => 'x', 'status' => 'contacted'], ['X-Service-Key' => self::ACTION_KEY])->assertOk();
+        $this->assertSame('proposal', $lead->fresh()->status);
+
+        $this->postJson($url, ['score' => 'boiling', 'interest' => 140, 'stage' => 'x', 'summary' => ''], ['X-Service-Key' => self::ACTION_KEY])
+            ->assertStatus(422);
+
+        $this->getJson('/api/v1/service/leads?per_page=5', $this->auth())->assertOk()->assertJsonPath('data.0.ai_score', 'warm');
+    }
+
     public function test_missing_outbox_table_does_not_break_saving(): void
     {
         Schema::drop('outbox_events');
@@ -444,6 +484,14 @@ class CompanyOsServiceApiTest extends TestCase
             $table->string('channel', 20)->nullable();
             $table->string('campaign', 191)->nullable();
             $table->json('tracking')->nullable();
+            $table->string('ai_score', 10)->nullable();
+            $table->unsignedTinyInteger('ai_interest')->nullable();
+            $table->string('ai_stage', 20)->nullable();
+            $table->text('ai_summary')->nullable();
+            $table->string('ai_next_step')->nullable();
+            $table->dateTime('ai_meeting_at')->nullable();
+            $table->string('ai_meeting_note')->nullable();
+            $table->timestamp('ai_updated_at')->nullable();
             $table->string('source')->nullable();
             $table->string('status')->default('new_lead');
             $table->decimal('lead_value', 15, 2)->nullable();

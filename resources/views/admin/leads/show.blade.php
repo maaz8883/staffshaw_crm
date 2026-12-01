@@ -29,6 +29,42 @@
         <div class="alert alert-info py-2">Next follow-up: <strong>{{ $lead->follow_up_at->format('d M Y') }}</strong></div>
     @endif
 
+    @if($lead->ai_updated_at)
+        @php
+            $aiColor = ['hot' => 'danger', 'warm' => 'warning', 'cold' => 'secondary'][$lead->ai_score] ?? 'secondary';
+        @endphp
+        <div class="card mb-3 border-{{ $aiColor }}">
+            <div class="card-header bg-white d-flex flex-wrap align-items-center gap-2">
+                <strong><i class="bi bi-robot"></i> AI Sales Assistant</strong>
+                <span class="badge bg-{{ $aiColor }}">{{ strtoupper($lead->ai_score) }}</span>
+                @if($lead->ai_interest !== null)
+                    <span class="small text-muted">Interest {{ $lead->ai_interest }}/100</span>
+                @endif
+                <span class="badge bg-light text-dark border">{{ \App\Models\Lead::AI_STAGE_LABELS[$lead->ai_stage] ?? $lead->ai_stage }}</span>
+                <span class="small text-muted ms-auto">Updated {{ $lead->ai_updated_at->diffForHumans() }}</span>
+            </div>
+            <div class="card-body">
+                @if($lead->ai_score === 'hot' || $lead->ai_stage === 'handoff')
+                    <div class="alert alert-danger py-2 mb-3"><strong>Call this lead first.</strong> {{ $lead->ai_next_step }}</div>
+                @endif
+                @if($lead->ai_meeting_at)
+                    <div class="alert alert-success py-2 mb-3">
+                        <i class="bi bi-calendar-check"></i>
+                        Meeting agreed: <strong>{{ $lead->ai_meeting_at->copy()->setTimezone('Asia/Karachi')->format('D d M Y, h:i A') }} PKT</strong>
+                        <span class="text-muted">({{ $lead->ai_meeting_at->copy()->setTimezone('America/New_York')->format('h:i A') }} New York)</span>
+                        @if($lead->ai_meeting_note) — {{ $lead->ai_meeting_note }} @endif
+                    </div>
+                @endif
+                <small class="text-muted d-block">What the client wants</small>
+                <p class="mb-2" style="white-space: pre-line">{{ $lead->ai_summary }}</p>
+                @if($lead->ai_next_step && $lead->ai_score !== 'hot' && $lead->ai_stage !== 'handoff')
+                    <small class="text-muted d-block">Next step</small>
+                    <p class="mb-0">{{ $lead->ai_next_step }}</p>
+                @endif
+            </div>
+        </div>
+    @endif
+
     <div class="card mb-3">
         <div class="card-body">
             <div class="row g-3">

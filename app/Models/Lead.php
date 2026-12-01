@@ -62,10 +62,31 @@ class Lead extends Model
         'channel',
         'campaign',
         'tracking',
+        'ai_score',
+        'ai_interest',
+        'ai_stage',
+        'ai_summary',
+        'ai_next_step',
+        'ai_meeting_at',
+        'ai_meeting_note',
+        'ai_updated_at',
     ];
 
     /** Where a lead came from (set by website intake; see App\Support\LeadChannel). */
     public const CHANNELS = ['ppc', 'smm', 'seo', 'direct', 'referral', 'email', 'other'];
+
+    /** AI sales assistant (CompanyOS) view of the lead. */
+    public const AI_SCORES = ['hot', 'warm', 'cold'];
+
+    public const AI_STAGES = ['talking', 'meeting', 'handoff', 'stopped', 'no_reply'];
+
+    public const AI_STAGE_LABELS = [
+        'talking' => 'AI in conversation',
+        'meeting' => 'Meeting agreed',
+        'handoff' => 'Needs a salesperson',
+        'stopped' => 'AI stopped',
+        'no_reply' => 'No reply yet',
+    ];
 
     protected $casts = [
         'lead_value' => 'decimal:2',
@@ -73,6 +94,9 @@ class Lead extends Model
         'follow_up_at' => 'date',
         'is_public' => 'boolean',
         'tracking' => 'array',
+        'ai_interest' => 'integer',
+        'ai_meeting_at' => 'datetime',
+        'ai_updated_at' => 'datetime',
     ];
 
     public function brand(): BelongsTo
