@@ -4,10 +4,12 @@ use App\Http\Controllers\Api\BrandBriefFormController;
 use App\Http\Controllers\Api\BriefSubmissionController;
 use App\Http\Controllers\Api\ClientBriefController;
 use App\Http\Controllers\Api\CompanyController;
+use App\Http\Controllers\Api\Intake\LeadIntakeController;
 use App\Http\Controllers\Api\LeadController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\Service\ServiceDataController;
 use App\Http\Controllers\Api\Service\ServiceEventController;
+use App\Http\Controllers\Api\Service\ServiceLeadController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Http\Request;
@@ -46,10 +48,19 @@ Route::middleware(['service.key', 'throttle:120,1'])->prefix('v1/service')->grou
     Route::get('summary', [ServiceDataController::class, 'summary']);
     Route::get('sales', [ServiceDataController::class, 'sales']);
     Route::get('leads', [ServiceDataController::class, 'leads']);
+    Route::get('leads/{lead}', [ServiceLeadController::class, 'show'])->whereNumber('lead');
     Route::get('invoices', [ServiceDataController::class, 'invoices']);
     Route::get('expenses', [ServiceDataController::class, 'expenses']);
     Route::get('users', [ServiceDataController::class, 'users']);
     Route::get('events', [ServiceEventController::class, 'index']);
+});
+
+// Brand websites → CRM: form leads (X-Brand-Key per brand). See docs/lead-intake.md
+Route::middleware('throttle:60,1')->post('v1/intake/lead', [LeadIntakeController::class, 'store']);
+
+// CompanyOS approved agent actions — separate key (COMPANYOS_ACTION_KEY). Every call is audited in CompanyOS.
+Route::middleware(['service.key:action', 'throttle:60,1'])->prefix('v1/service/actions')->group(function () {
+    Route::post('leads/{lead}/activity', [ServiceLeadController::class, 'addActivity'])->whereNumber('lead');
 });
 
 // Public API - no token required

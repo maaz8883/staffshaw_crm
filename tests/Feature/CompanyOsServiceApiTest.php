@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Lead;
+use App\Models\LeadActivity;
 use App\Models\OutboxEvent;
 use App\Models\Sale;
 use App\Models\Team;
@@ -21,6 +22,8 @@ class CompanyOsServiceApiTest extends TestCase
 {
     private const KEY = 'companyos-test-key';
 
+    private const ACTION_KEY = 'companyos-action-key';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -29,6 +32,7 @@ class CompanyOsServiceApiTest extends TestCase
             'database.default' => 'sqlite',
             'database.connections.sqlite.database' => ':memory:',
             'services.companyos.service_key' => self::KEY,
+            'services.companyos.action_key' => self::ACTION_KEY,
         ]);
         DB::purge('sqlite');
         $this->createSchema();
@@ -221,6 +225,76 @@ class CompanyOsServiceApiTest extends TestCase
         $this->assertSame('contacted', DB::table('leads')->where('id', $lead->id)->value('status'));
     }
 
+    // ── lead detail and agent actions ───────────────────────────────────────
+
+    public function test_lead_detail_needs_the_read_key(): void
+    {
+        DB::table('users')->insert(['id' => 7, 'name' => 'Ali Agent', 'email' => 'ali@crm.test']);
+        $lead = Lead::create(['name' => 'Acme Corp', 'email' => 'buyer@acme.test', 'status' => 'new_lead', 'source' => 'website', 'assigned_to' => 7]);
+        LeadActivity::create(['lead_id' => $lead->id, 'type' => 'note', 'body' => 'Asked for pricing']);
+
+        $this->getJson("/api/v1/service/leads/{$lead->id}")->assertStatus(401);
+
+        $this->getJson("/api/v1/service/leads/{$lead->id}", $this->auth())
+            ->assertOk()
+            ->assertJsonPath('data.email', 'buyer@acme.test')
+            ->assertJsonPath('data.assigned_to.name', 'Ali Agent')
+            ->assertJsonPath('data.recent_activities.0.body', 'Asked for pricing');
+
+        $this->getJson('/api/v1/service/leads/999', $this->auth())->assertStatus(404);
+    }
+
+    public function test_actions_need_the_separate_action_key(): void
+    {
+        $lead = Lead::create(['name' => 'Acme', 'status' => 'new_lead']);
+        $url = "/api/v1/service/actions/leads/{$lead->id}/activity";
+
+        // The read key must not be able to change data.
+        $this->postJson($url, ['body' => 'x'], $this->auth())->assertStatus(401);
+
+        config(['services.companyos.action_key' => '']);
+        $this->postJson($url, ['body' => 'x'], ['X-Service-Key' => self::ACTION_KEY])->assertStatus(503);
+    }
+
+    public function test_approved_action_adds_a_note_and_sets_follow_up(): void
+    {
+        DB::table('users')->insert(['id' => 3, 'name' => 'Sara', 'email' => 'sara@crm.test']);
+        $lead = Lead::create(['name' => 'Acme', 'status' => 'new_lead']);
+        $url = "/api/v1/service/actions/leads/{$lead->id}/activity";
+        $payload = [
+            'body' => 'Intro email sent by CompanyOS Sales Agent (approved by Sara).',
+            'type' => 'contact',
+            'follow_up_at' => '2026-11-18',
+            'actor_email' => 'sara@crm.test',
+            'reference' => 'agent-action-42',
+        ];
+
+        $this->postJson($url, $payload, ['X-Service-Key' => self::ACTION_KEY])
+            ->assertCreated()
+            ->assertJsonPath('data.duplicate', false)
+            ->assertJsonPath('data.lead.follow_up_at', '2026-11-18')
+            ->assertJsonPath('data.lead.last_contact_at', '2026-11-15');
+
+        $activity = LeadActivity::query()->firstOrFail();
+        $this->assertSame(3, (int) $activity->user_id);
+        $this->assertStringEndsWith('[ref:agent-action-42]', $activity->body);
+
+        // A retry with the same reference does not add a second note.
+        $this->postJson($url, $payload, ['X-Service-Key' => self::ACTION_KEY])
+            ->assertOk()
+            ->assertJsonPath('data.duplicate', true);
+        $this->assertSame(1, LeadActivity::query()->count());
+    }
+
+    public function test_action_validates_input(): void
+    {
+        $lead = Lead::create(['name' => 'Acme', 'status' => 'new_lead']);
+
+        $this->postJson("/api/v1/service/actions/leads/{$lead->id}/activity", ['body' => '', 'follow_up_at' => 'tomorrow'], ['X-Service-Key' => self::ACTION_KEY])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'VALIDATION_FAILED');
+    }
+
     public function test_missing_outbox_table_does_not_break_saving(): void
     {
         Schema::drop('outbox_events');
@@ -291,10 +365,35 @@ class CompanyOsServiceApiTest extends TestCase
             $table->boolean('is_draft')->default(false);
             $table->timestamps();
         });
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->timestamps();
+        });
+        Schema::create('lead_activities', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('lead_id');
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('type', 40)->default('note');
+            $table->text('body');
+            $table->timestamps();
+        });
         Schema::create('leads', function (Blueprint $table) {
             $table->id();
             $table->string('name');
             $table->string('company')->nullable();
+            $table->string('position')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('website')->nullable();
+            $table->string('city')->nullable();
+            $table->string('country')->nullable();
+            $table->string('tags')->nullable();
+            $table->text('notes')->nullable();
+            $table->string('channel', 20)->nullable();
+            $table->string('campaign', 191)->nullable();
+            $table->json('tracking')->nullable();
             $table->string('source')->nullable();
             $table->string('status')->default('new_lead');
             $table->decimal('lead_value', 15, 2)->nullable();

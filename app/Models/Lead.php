@@ -59,13 +59,20 @@ class Lead extends Model
         'assigned_to',
         'team_id',
         'notes',
+        'channel',
+        'campaign',
+        'tracking',
     ];
+
+    /** Where a lead came from (set by website intake; see App\Support\LeadChannel). */
+    public const CHANNELS = ['ppc', 'smm', 'seo', 'direct', 'referral', 'email', 'other'];
 
     protected $casts = [
         'lead_value' => 'decimal:2',
         'last_contact_at' => 'date',
         'follow_up_at' => 'date',
         'is_public' => 'boolean',
+        'tracking' => 'array',
     ];
 
     public function brand(): BelongsTo

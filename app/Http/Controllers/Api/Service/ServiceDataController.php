@@ -115,6 +115,8 @@ class ServiceDataController extends Controller
             'name' => $l->name,
             'company' => $l->company,
             'source' => $l->source,
+            'channel' => $l->channel,
+            'campaign' => $l->campaign,
             'status' => $l->status,
             'lead_value' => $l->lead_value !== null ? (float) $l->lead_value : null,
             'assigned_to' => $l->assigned_to,

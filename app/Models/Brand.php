@@ -18,6 +18,9 @@ class Brand extends Model
         'image',
     ];
 
+    /** SHA-256 of the website lead-intake key (php artisan brand:lead-key). */
+    protected $hidden = ['lead_key_hash'];
+
     public function sales(): HasMany
     {
         return $this->hasMany(Sale::class);

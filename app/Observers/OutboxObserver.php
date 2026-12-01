@@ -140,6 +140,8 @@ class OutboxObserver
             'name' => $lead->name,
             'company' => $lead->company,
             'source' => $lead->source,
+            'channel' => $lead->channel,
+            'campaign' => $lead->campaign,
             'status' => $lead->status,
             'lead_value' => $lead->lead_value !== null ? (float) $lead->lead_value : null,
             'assigned_to' => $lead->assigned_to,
