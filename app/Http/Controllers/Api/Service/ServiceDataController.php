@@ -228,7 +228,8 @@ class ServiceDataController extends Controller
     /** GET /api/v1/service/brands — every brand (id, name, website), for picking a brand in CompanyOS. */
     public function brands(): JsonResponse
     {
-        $brands = Brand::query()->orderBy('name')->get(['id', 'name', 'website']);
+        // Sorted here, case-insensitive, so the order is the same on every database.
+        $brands = Brand::query()->get(['id', 'name', 'website'])->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
 
         return response()->json(['data' => $brands->map(fn (Brand $b) => [
             'id' => $b->id,
