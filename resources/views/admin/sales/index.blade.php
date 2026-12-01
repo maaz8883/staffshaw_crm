@@ -74,14 +74,14 @@
     <select id="filter-month" class="form-select form-select-sm" style="width:auto">
         <option value="">All Months</option>
         @foreach(range(1, 12) as $m)
-            <option value="{{ $m }}">{{ \Carbon\Carbon::create()->month($m)->format('F') }}</option>
+            <option value="{{ $m }}" @selected($m === (int) now()->month)>{{ \Carbon\Carbon::create()->month($m)->format('F') }}</option>
         @endforeach
     </select>
 
     <select id="filter-year" class="form-select form-select-sm" style="width:auto">
         <option value="">All Years</option>
         @foreach(range((int) now()->year + 1, 2020, -1) as $y)
-            <option value="{{ $y }}">{{ $y }}</option>
+            <option value="{{ $y }}" @selected($y === (int) now()->year)>{{ $y }}</option>
         @endforeach
     </select>
 
@@ -334,7 +334,9 @@ $(function () {
     });
 
     $('#btn-reset').on('click', function () {
-        $('#filter-team, #filter-user, #filter-status, #filter-approval, #filter-sale-type, #filter-brand, #filter-month, #filter-year, #filter-remaining').val('').trigger('change.select2');
+        $('#filter-team, #filter-user, #filter-status, #filter-approval, #filter-sale-type, #filter-brand, #filter-remaining').val('').trigger('change.select2');
+        $('#filter-month').val(@json((string) now()->month));
+        $('#filter-year').val(@json((string) now()->year));
         table.draw();
     });
 

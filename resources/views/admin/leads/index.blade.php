@@ -28,6 +28,13 @@
             @endforeach
         </select>
 
+        <select id="filter-channel" class="form-select form-select-sm" style="width:auto">
+            <option value="">All Channels</option>
+            @foreach(\App\Support\LeadChannel::LABELS as $c => $label)
+                <option value="{{ $c }}">{{ $label }}</option>
+            @endforeach
+        </select>
+
         <div class="form-check form-check-inline mb-0">
             <input class="form-check-input" type="checkbox" id="filter-overdue" value="1">
             <label class="form-check-label small" for="filter-overdue">Overdue follow-ups</label>
@@ -102,6 +109,7 @@
                     data: function (d) {
                         d.team_id  = $('#filter-team').val();
                         d.status   = $('#filter-status').val();
+                        d.channel  = $('#filter-channel').val();
                         d.overdue_follow_up = $('#filter-overdue').is(':checked') ? 1 : 0;
                     }
                 },
@@ -199,7 +207,7 @@
                 }
             });
 
-            $('#filter-team, #filter-status, #filter-overdue').on('change', function () {
+            $('#filter-team, #filter-status, #filter-channel, #filter-overdue').on('change', function () {
                 table.draw();
             });
         });

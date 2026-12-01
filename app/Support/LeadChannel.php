@@ -15,6 +15,36 @@ namespace App\Support;
  */
 class LeadChannel
 {
+    public const LABELS = [
+        'ppc' => 'PPC (Paid Ads)',
+        'smm' => 'SMM (Social Media)',
+        'seo' => 'SEO (Organic Search)',
+        'email' => 'Email',
+        'referral' => 'Referral',
+        'direct' => 'Direct',
+        'other' => 'Other',
+    ];
+
+    public const BADGES = [
+        'ppc' => 'danger',
+        'smm' => 'primary',
+        'seo' => 'success',
+        'email' => 'info',
+        'referral' => 'warning',
+        'direct' => 'secondary',
+        'other' => 'secondary',
+    ];
+
+    public static function label(?string $channel): string
+    {
+        return $channel ? (self::LABELS[$channel] ?? ucfirst($channel)) : '-';
+    }
+
+    public static function badge(?string $channel): string
+    {
+        return self::BADGES[$channel] ?? 'secondary';
+    }
+
     private const PAID_MEDIUMS = ['cpc', 'ppc', 'paid', 'paidsocial', 'paid_social', 'paid-social', 'cpm', 'ads', 'display', 'sponsored'];
 
     private const SOCIAL = ['facebook', 'fb', 'instagram', 'ig', 'linkedin', 'tiktok', 'twitter', 'x', 'pinterest', 'youtube', 'snapchat', 'reddit', 'meta'];

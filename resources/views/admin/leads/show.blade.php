@@ -63,6 +63,21 @@
                     {{ $lead->source ? ucwords(str_replace('_', ' ', $lead->source)) : '-' }}
                 </div>
                 <div class="col-md-6">
+                    <small class="text-muted d-block">Channel</small>
+                    @if($lead->channel)
+                        <span class="badge bg-{{ \App\Support\LeadChannel::badge($lead->channel) }}">{{ \App\Support\LeadChannel::label($lead->channel) }}</span>
+                        @if(!empty($lead->tracking['platform']))
+                            <span class="text-muted small">via {{ ucfirst($lead->tracking['platform']) }}</span>
+                        @endif
+                    @else
+                        -
+                    @endif
+                </div>
+                <div class="col-md-6">
+                    <small class="text-muted d-block">Campaign</small>
+                    {{ $lead->campaign ?: '-' }}
+                </div>
+                <div class="col-md-6">
                     <small class="text-muted d-block">Assigned To</small>
                     {{ $lead->assignedUser?->name ?? '-' }}
                 </div>
@@ -94,6 +109,23 @@
                     <small class="text-muted d-block">Notes</small>
                     {{ $lead->notes ?: '-' }}
                 </div>
+                @if(!empty($lead->tracking))
+                <div class="col-12">
+                    <details>
+                        <summary class="text-muted small">Tracking details (where this lead came from)</summary>
+                        <table class="table table-sm table-borderless small mt-2 mb-0">
+                            @foreach($lead->tracking as $key => $value)
+                                @if($value !== null && $value !== '')
+                                <tr>
+                                    <td class="text-muted" style="width:180px">{{ ucwords(str_replace('_', ' ', $key)) }}</td>
+                                    <td class="text-break">{{ is_scalar($value) ? $value : json_encode($value) }}</td>
+                                </tr>
+                                @endif
+                            @endforeach
+                        </table>
+                    </details>
+                </div>
+                @endif
             </div>
         </div>
     </div>

@@ -9,6 +9,7 @@ use App\Models\LeadActivity;
 use App\Models\Role;
 use App\Services\TrelloClientDispatcher;
 use App\Support\AuthScope;
+use App\Support\LeadChannel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,6 +51,9 @@ class LeadController extends Controller
                 ->whereDate('follow_up_at', '<', today())
                 ->whereNotIn('status', ['customer', 'lost']);
         }
+        if ($request->filled('channel') && array_key_exists($request->channel, LeadChannel::LABELS)) {
+            $query->where('channel', $request->channel);
+        }
 
         $canDelete = AuthScope::isAdminOrManager();
 
@@ -74,7 +78,14 @@ class LeadController extends Controller
 
                 return $html;
             })
-            ->editColumn('source', fn (Lead $lead) => ucwords(str_replace('_', ' ', $lead->source ?? '-')))
+            ->editColumn('source', function (Lead $lead) {
+                $html = e(ucwords(str_replace('_', ' ', $lead->source ?? '-')));
+                if ($lead->channel) {
+                    $html .= ' <span class="badge bg-'.LeadChannel::badge($lead->channel).'">'.e(strtoupper($lead->channel)).'</span>';
+                }
+
+                return $html;
+            })
             ->addColumn('actions', function (Lead $lead) use ($canDelete) {
                 $showUrl   = route('admin.leads.show', $lead);
                 $editUrl   = route('admin.leads.edit', $lead);
@@ -93,7 +104,7 @@ class LeadController extends Controller
                 }
                 return $html;
             })
-            ->rawColumns(['select', 'status', 'actions'])
+            ->rawColumns(['select', 'status', 'source', 'actions'])
             ->toJson();
     }
 

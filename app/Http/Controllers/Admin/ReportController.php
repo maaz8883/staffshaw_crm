@@ -95,6 +95,8 @@ class ReportController extends Controller
     private function validateReportRequest(Request $request): void
     {
         $request->validate([
+            'month' => 'nullable|integer|min:1|max:12',
+            'year' => 'nullable|integer|min:2000|max:2100',
             'date_from' => 'nullable|date',
             'date_to' => [
                 'nullable',
@@ -133,12 +135,23 @@ class ReportController extends Controller
         $this->authorizeReportsAccess();
         $this->validateReportRequest($request);
 
-        $dateFrom = $request->filled('date_from')
-            ? Carbon::parse($request->date_from)->startOfDay()
-            : now()->startOfMonth();
-        $dateTo = $request->filled('date_to')
-            ? Carbon::parse($request->date_to)->endOfDay()
-            : now()->endOfMonth();
+        // Month/year (default: current) drive the period; From/To can still narrow within that month.
+        $month = $request->filled('month') ? (int) $request->month : (int) now()->month;
+        $year = $request->filled('year') ? (int) $request->year : (int) now()->year;
+        $monthStart = Carbon::create($year, $month, 1)->startOfMonth();
+        $monthEnd = $monthStart->copy()->endOfMonth();
+
+        if ($request->filled('date_from') || $request->filled('date_to')) {
+            $dateFrom = $request->filled('date_from')
+                ? Carbon::parse($request->date_from)->startOfDay()
+                : $monthStart->copy();
+            $dateTo = $request->filled('date_to')
+                ? Carbon::parse($request->date_to)->endOfDay()
+                : $monthEnd->copy();
+        } else {
+            $dateFrom = $monthStart->copy();
+            $dateTo = $monthEnd->copy();
+        }
 
         $salesQ = $this->salesBaseQuery();
         $this->applySaleFilters($salesQ, $request);
@@ -167,7 +180,10 @@ class ReportController extends Controller
             'isAgent' => $this->isAgent(),
             'isTeamHead' => $this->isTeamHead(),
             'canViewOrgReports' => $this->canViewOrgReports(),
-            'filters' => $request->only(['date_from', 'date_to', 'company_id', 'team_id', 'user_id']),
+            'filters' => array_merge(
+                $request->only(['date_from', 'date_to', 'company_id', 'team_id', 'user_id']),
+                ['month' => $month, 'year' => $year]
+            ),
         ];
     }
 
