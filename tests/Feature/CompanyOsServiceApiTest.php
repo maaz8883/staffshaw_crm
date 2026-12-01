@@ -360,6 +360,17 @@ class CompanyOsServiceApiTest extends TestCase
         $this->postJson('/api/v1/service/actions/leads', ['brand_id' => 99, 'email' => 'x', 'message' => ''], ['X-Service-Key' => self::ACTION_KEY])->assertStatus(422);
     }
 
+    public function test_lists_brands_for_companyos(): void
+    {
+        DB::table('brands')->insert([['id' => 3, 'name' => 'Zeta Books', 'website' => 'https://zeta.test'], ['id' => 1, 'name' => 'orbit', 'website' => null]]);
+
+        $this->getJson('/api/v1/service/brands')->assertStatus(401);
+        $this->getJson('/api/v1/service/brands', $this->auth())
+            ->assertOk()
+            ->assertJsonPath('data.0', ['id' => 1, 'name' => 'orbit', 'website' => null])
+            ->assertJsonPath('data.1.website', 'https://zeta.test');
+    }
+
     public function test_missing_outbox_table_does_not_break_saving(): void
     {
         Schema::drop('outbox_events');
@@ -459,6 +470,7 @@ class CompanyOsServiceApiTest extends TestCase
         Schema::create('brands', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->string('website')->nullable();
             $table->timestamps();
         });
         Schema::create('sales', function (Blueprint $table) {

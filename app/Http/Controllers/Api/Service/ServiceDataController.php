@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Service;
 
 use App\Http\Controllers\Controller;
+use App\Models\Brand;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Lead;
@@ -222,6 +223,18 @@ class ServiceDataController extends Controller
             'team' => $u->team ? ['id' => $u->team->id, 'name' => $u->team->name] : null,
             'account_status' => $u->account_status,
         ]);
+    }
+
+    /** GET /api/v1/service/brands — every brand (id, name, website), for picking a brand in CompanyOS. */
+    public function brands(): JsonResponse
+    {
+        $brands = Brand::query()->orderBy('name')->get(['id', 'name', 'website']);
+
+        return response()->json(['data' => $brands->map(fn (Brand $b) => [
+            'id' => $b->id,
+            'name' => $b->name,
+            'website' => $b->website,
+        ])->values()]);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

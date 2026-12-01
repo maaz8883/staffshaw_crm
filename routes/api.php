@@ -54,6 +54,7 @@ Route::middleware(['service.key', 'throttle:120,1'])->prefix('v1/service')->grou
     Route::get('invoices', [ServiceDataController::class, 'invoices']);
     Route::get('expenses', [ServiceDataController::class, 'expenses']);
     Route::get('users', [ServiceDataController::class, 'users']);
+    Route::get('brands', [ServiceDataController::class, 'brands']);
     Route::get('events', [ServiceEventController::class, 'index']);
 });
 
