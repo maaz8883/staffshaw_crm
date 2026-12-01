@@ -64,6 +64,7 @@ Route::middleware('throttle:60,1')->post('v1/intake/lead', [LeadIntakeController
 Route::middleware(['service.key:action', 'throttle:60,1'])->prefix('v1/service/actions')->group(function () {
     Route::post('leads/{lead}/activity', [ServiceLeadController::class, 'addActivity'])->whereNumber('lead');
     Route::post('leads/{lead}/ai-insight', [ServiceLeadController::class, 'aiInsight'])->whereNumber('lead');
+    Route::post('leads', [ServiceLeadController::class, 'storeFromEmail']);
 });
 
 // Public API - no token required

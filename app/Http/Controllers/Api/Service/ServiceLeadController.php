@@ -142,6 +142,63 @@ class ServiceLeadController extends Controller
     }
 
     /**
+     * POST /api/v1/service/actions/leads
+     * A new lead that emailed a brand's inbox directly (no website form). CompanyOS classifies
+     * the email first; only genuine enquiries arrive here.
+     * Body: { brand_id, name?, email, phone?, subject?, message }
+     * An existing lead of the same brand with that email is returned instead of a duplicate
+     * (the email is added to its timeline).
+     */
+    public function storeFromEmail(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'brand_id' => 'required|integer|exists:brands,id',
+            'name' => 'nullable|string|max:191',
+            'email' => 'required|email|max:191',
+            'phone' => 'nullable|string|max:50',
+            'subject' => 'nullable|string|max:255',
+            'message' => 'required|string|max:5000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['error' => [
+                'code' => 'VALIDATION_FAILED',
+                'message' => 'Invalid request body.',
+                'details' => $validator->errors()->toArray(),
+            ]], 422);
+        }
+        $d = $validator->validated();
+        $email = strtolower(trim($d['email']));
+        $notes = trim('Emailed the brand inbox directly.'.(! empty($d['subject']) ? "\nSubject: {$d['subject']}" : '')."\n\n".$d['message']);
+
+        $existing = Lead::query()->where('brand_id', $d['brand_id'])->where('email', $email)->latest('id')->first();
+        if ($existing) {
+            LeadActivity::query()->create([
+                'lead_id' => $existing->id,
+                'user_id' => null,
+                'type' => LeadActivity::TYPE_NOTE,
+                'body' => mb_substr("New email to the brand inbox:\n".$notes, 0, 2000),
+            ]);
+
+            return response()->json(['data' => ['lead_id' => $existing->id, 'duplicate' => true]], 200);
+        }
+
+        $brand = \App\Models\Brand::query()->findOrFail($d['brand_id']);
+        $lead = DB::transaction(fn () => Lead::query()->create([
+            'name' => trim((string) ($d['name'] ?? '')) ?: $email,
+            'email' => $email,
+            'phone' => $d['phone'] ?? null,
+            'brand_id' => $brand->id,
+            'team_id' => $brand->teams()->orderBy('teams.id')->value('teams.id'),
+            'source' => 'email',
+            'status' => 'new_lead',
+            'channel' => 'email',
+            'notes' => $notes,
+        ]));
+
+        return response()->json(['data' => ['lead_id' => $lead->id, 'duplicate' => false]], 201);
+    }
+
+    /**
      * POST /api/v1/service/actions/leads/{lead}/ai-insight
      * What the CompanyOS AI sales assistant learned from its email conversation with the lead.
      * Body: { score: hot|warm|cold, interest: 0-100, stage, summary, next_step?, meeting_at?: ISO-8601,

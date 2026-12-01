@@ -336,6 +336,30 @@ class CompanyOsServiceApiTest extends TestCase
         $this->getJson('/api/v1/service/leads?per_page=5', $this->auth())->assertOk()->assertJsonPath('data.0.ai_score', 'warm');
     }
 
+    public function test_creates_a_lead_from_a_direct_email_without_duplicates(): void
+    {
+        DB::table('brands')->insert(['id' => 1, 'name' => 'orbit']);
+        DB::table('teams')->insert(['id' => 12, 'name' => 'Team Ahmad']);
+        DB::table('brand_team')->insert(['brand_id' => 1, 'team_id' => 12]);
+        $body = ['brand_id' => 1, 'name' => 'Mia Lopez', 'email' => 'Mia@Example.test', 'subject' => 'Publishing my novel', 'message' => 'Hi, I finished my novel and want to publish it.'];
+
+        $this->postJson('/api/v1/service/actions/leads', $body, $this->auth())->assertStatus(401);
+
+        $first = $this->postJson('/api/v1/service/actions/leads', $body, ['X-Service-Key' => self::ACTION_KEY])
+            ->assertCreated()->assertJsonPath('data.duplicate', false);
+        $lead = Lead::findOrFail($first->json('data.lead_id'));
+        $this->assertSame('mia@example.test', $lead->email);
+        $this->assertSame(['email', 'email', 'new_lead', 12], [$lead->source, $lead->channel, $lead->status, (int) $lead->team_id]);
+        $this->assertStringContainsString('finished my novel', $lead->notes);
+
+        $this->postJson('/api/v1/service/actions/leads', $body + ['message' => 'Following up!'], ['X-Service-Key' => self::ACTION_KEY])
+            ->assertOk()->assertJsonPath('data.duplicate', true)->assertJsonPath('data.lead_id', $lead->id);
+        $this->assertSame(1, Lead::count());
+        $this->assertSame(1, LeadActivity::where('lead_id', $lead->id)->count());
+
+        $this->postJson('/api/v1/service/actions/leads', ['brand_id' => 99, 'email' => 'x', 'message' => ''], ['X-Service-Key' => self::ACTION_KEY])->assertStatus(422);
+    }
+
     public function test_missing_outbox_table_does_not_break_saving(): void
     {
         Schema::drop('outbox_events');
@@ -424,6 +448,12 @@ class CompanyOsServiceApiTest extends TestCase
             $table->id();
             $table->string('name');
             $table->unsignedBigInteger('company_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('brand_team', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('brand_id');
+            $table->unsignedBigInteger('team_id');
             $table->timestamps();
         });
         Schema::create('brands', function (Blueprint $table) {
