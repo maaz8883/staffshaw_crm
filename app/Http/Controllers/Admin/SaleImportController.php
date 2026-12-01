@@ -41,17 +41,14 @@ class SaleImportController extends Controller
     {
         $this->authorizeImport();
 
-        $validated = $request->validate([
+        $request->validate([
             'file' => ['required', 'file', 'mimes:csv,txt', 'max:10240'],
-            'default_year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
         ], [
             'file.mimes' => 'Upload a CSV file (Excel → Save As → CSV).',
         ]);
 
-        $defaultYear = isset($validated['default_year']) ? (int) $validated['default_year'] : null;
-
         // Tag events as 'import' so CompanyOS automations don't notify for historical rows.
-        $result = Outbox::withContext('import', fn () => $importer->import($request->file('file'), Auth::user(), $defaultYear));
+        $result = Outbox::withContext('import', fn () => $importer->import($request->file('file'), Auth::user()));
 
         $msg = "Imported {$result['created']} sale(s).";
         if ($result['skipped'] > 0) {

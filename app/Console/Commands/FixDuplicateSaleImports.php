@@ -12,10 +12,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Fix sheets imported multiple times when Order Date had no year
- * (e.g. "1st August" → current year). Dedupes + moves survivors to the correct year.
+ * Safe cleanup for sheets imported multiple times when Order Date had no year.
  *
- * Example (dry-run):
+ * - Deletes only clear duplicates (same client/title/amount/day appearing 2+ times)
+ * - Redates only the kept copy from those duplicate groups
+ * - Leaves unique Aug‑YYYY sales alone (could be real 2026 data)
+ *
+ * Dry-run:
  *   php artisan crm:fix-duplicate-sale-imports --month=8 --wrong-year=2026 --correct-year=2024
  *
  * Apply:
@@ -27,15 +30,17 @@ class FixDuplicateSaleImports extends Command
         {--month=8 : Month of the bad import (1-12)}
         {--wrong-year= : Year wrongly assigned (default: current year)}
         {--correct-year=2024 : Year dates should be}
+        {--redate-singles : Also redate unique (non-duplicate) sales in that month/year — riskier}
         {--apply : Delete duplicates and fix years (default only lists)}';
 
-    protected $description = 'Remove duplicate imported sales for a month/year and fix sale_date year';
+    protected $description = 'Safely remove duplicate imported sales; only redate clear duplicate groups';
 
     public function handle(): int
     {
         $month = (int) $this->option('month');
         $wrongYear = (int) ($this->option('wrong-year') ?: now()->year);
         $correctYear = (int) $this->option('correct-year');
+        $redateSingles = (bool) $this->option('redate-singles');
         $apply = (bool) $this->option('apply');
 
         if ($month < 1 || $month > 12) {
@@ -63,39 +68,54 @@ class FixDuplicateSaleImports extends Command
 
         $groups = [];
         foreach ($sales as $sale) {
-            $key = $this->fingerprint($sale);
-            $groups[$key][] = $sale;
+            $groups[$this->fingerprint($sale)][] = $sale;
         }
 
-        $keepIds = [];
         $deleteIds = [];
+        $redateIds = [];
+        $untouchedIds = [];
         $dupGroups = 0;
+
         foreach ($groups as $members) {
             /** @var list<Sale> $members */
             usort($members, fn (Sale $a, Sale $b) => $a->id <=> $b->id);
-            $keepIds[] = $members[0]->id;
-            if (count($members) > 1) {
-                $dupGroups++;
-                foreach (array_slice($members, 1) as $extra) {
-                    $deleteIds[] = $extra->id;
+
+            if (count($members) === 1) {
+                // Unique in this period — might be a real 2026 sale. Leave alone unless forced.
+                if ($redateSingles) {
+                    $redateIds[] = $members[0]->id;
+                } else {
+                    $untouchedIds[] = $members[0]->id;
                 }
+                continue;
+            }
+
+            $dupGroups++;
+            $redateIds[] = $members[0]->id; // keep oldest, move to correct year
+            foreach (array_slice($members, 1) as $extra) {
+                $deleteIds[] = $extra->id;
             }
         }
 
         $this->table(
             ['Metric', 'Count'],
             [
-                ['Sales in wrong period', $sales->count()],
+                ['Sales in '.$wrongYear.'-'.str_pad((string) $month, 2, '0', STR_PAD_LEFT), $sales->count()],
                 ['Unique fingerprints', count($groups)],
-                ['Groups with duplicates', $dupGroups],
-                ['Would keep', count($keepIds)],
-                ['Would delete', count($deleteIds)],
-                ['Would redate to '.$correctYear, count($keepIds)],
+                ['Duplicate groups (safe to clean)', $dupGroups],
+                ['Would DELETE (extra copies only)', count($deleteIds)],
+                ['Would REDATE to '.$correctYear.' (kept from dup groups'.($redateSingles ? ' + singles' : '').')', count($redateIds)],
+                ['LEFT UNTOUCHED (unique — possible real '.$wrongYear.' sales)', count($untouchedIds)],
             ]
         );
 
+        if ($untouchedIds !== [] && ! $redateSingles) {
+            $this->warn('Unique sales are NOT changed (safe). If those are also from the bad sheet, re-run with --redate-singles after checking them.');
+            $this->line('Untouched sample IDs: '.implode(', ', array_slice($untouchedIds, 0, 15)).(count($untouchedIds) > 15 ? '…' : ''));
+        }
+
         if (! $apply) {
-            $this->warn('Dry-run only. Re-run with --apply to delete duplicates and fix years.');
+            $this->warn('Dry-run only. Re-run with --apply when the numbers look right.');
             if ($deleteIds !== []) {
                 $this->line('Sample delete IDs: '.implode(', ', array_slice($deleteIds, 0, 20)).(count($deleteIds) > 20 ? '…' : ''));
             }
@@ -107,7 +127,7 @@ class FixDuplicateSaleImports extends Command
         $deleted = 0;
         $redated = 0;
 
-        DB::transaction(function () use ($deleteIds, $keepIds, $month, $correctYear, $actor, &$deleted, &$redated) {
+        DB::transaction(function () use ($deleteIds, $redateIds, $month, $correctYear, $actor, &$deleted, &$redated) {
             foreach (array_chunk($deleteIds, 100) as $chunk) {
                 $chunkSales = Sale::query()->whereIn('id', $chunk)->get();
                 foreach ($chunkSales as $sale) {
@@ -124,10 +144,14 @@ class FixDuplicateSaleImports extends Command
                 }
             }
 
-            $keepers = Sale::query()->whereIn('id', $keepIds)->get();
+            $keepers = Sale::query()->whereIn('id', $redateIds)->get();
             foreach ($keepers as $sale) {
                 $day = (int) $sale->sale_date->day;
-                $newDate = Carbon::create($correctYear, $month, min($day, Carbon::create($correctYear, $month, 1)->daysInMonth))->toDateString();
+                $newDate = Carbon::create(
+                    $correctYear,
+                    $month,
+                    min($day, Carbon::create($correctYear, $month, 1)->daysInMonth)
+                )->toDateString();
                 if ($sale->sale_date->toDateString() !== $newDate) {
                     $sale->update(['sale_date' => $newDate]);
                     $redated++;
@@ -135,7 +159,7 @@ class FixDuplicateSaleImports extends Command
             }
         });
 
-        $this->info("Deleted {$deleted} duplicate sale(s). Redated {$redated} sale(s) to {$correctYear}.");
+        $this->info("Deleted {$deleted} duplicate(s). Redated {$redated} sale(s) to {$correctYear}. Left ".count($untouchedIds).' unique sale(s) untouched.');
 
         return self::SUCCESS;
     }
