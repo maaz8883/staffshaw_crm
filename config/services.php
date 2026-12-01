@@ -47,9 +47,11 @@ return [
         'api_key' => env('ORBIT_BRIEF_API_KEY'),
     ],
 
-    // CompanyOS hub: read-only access to /api/v1/service/* (header X-Service-Key)
+    // CompanyOS hub (header X-Service-Key): read-only /api/v1/service/* and,
+    // with a separate key, /api/v1/service/actions/* for approved agent actions.
     'companyos' => [
         'service_key' => env('COMPANYOS_SERVICE_KEY'),
+        'action_key' => env('COMPANYOS_ACTION_KEY'),
     ],
 
 ];

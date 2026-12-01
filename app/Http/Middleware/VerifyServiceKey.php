@@ -7,17 +7,26 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Guards /api/v1/service/* — read-only endpoints for the CompanyOS hub.
+ * Guards /api/v1/service/* for the CompanyOS hub.
  * Accepts the key as "X-Service-Key: <key>" or "Authorization: Bearer <key>".
+ *
+ *   service.key         read-only endpoints  -> COMPANYOS_SERVICE_KEY
+ *   service.key:action  endpoints that change data (approved agent actions) -> COMPANYOS_ACTION_KEY
+ *
+ * The two keys are separate so a leaked read key can never change CRM data.
  */
 class VerifyServiceKey
 {
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string $scope = 'read'): Response
     {
-        $expected = (string) config('services.companyos.service_key');
+        $isAction = $scope === 'action';
+        $expected = (string) config($isAction ? 'services.companyos.action_key' : 'services.companyos.service_key');
 
         if ($expected === '') {
-            return response()->json(['error' => ['code' => 'SERVICE_KEY_NOT_CONFIGURED', 'message' => 'Service key is not configured on the server.']], 503);
+            return response()->json(['error' => [
+                'code' => 'SERVICE_KEY_NOT_CONFIGURED',
+                'message' => $isAction ? 'Action key is not configured on the server.' : 'Service key is not configured on the server.',
+            ]], 503);
         }
 
         $provided = $request->header('X-Service-Key');

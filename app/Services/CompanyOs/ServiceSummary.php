@@ -101,6 +101,8 @@ class ServiceSummary
                 'new_count' => (clone $newLeads)->count(),
                 'new_by_status' => (clone $newLeads)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status'),
                 'new_by_source' => (clone $newLeads)->selectRaw('source, COUNT(*) as total')->groupBy('source')->pluck('total', 'source'),
+                'new_by_channel' => (clone $newLeads)->selectRaw('channel, COUNT(*) as total')->groupBy('channel')->pluck('total', 'channel'),
+                'new_by_brand' => (clone $newLeads)->selectRaw('brand_id, COUNT(*) as total')->groupBy('brand_id')->pluck('total', 'brand_id'),
                 'follow_ups_due_count' => Lead::query()
                     ->whereNotNull('follow_up_at')
                     ->whereDate('follow_up_at', '<=', now()->toDateString())
