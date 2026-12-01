@@ -48,7 +48,7 @@ class SaleImportService
      *   warnings: list<array{row: int, message: string}>
      * }
      */
-    public function import(UploadedFile $file, User $actor): array
+    public function import(UploadedFile $file, User $actor, ?int $defaultYear = null): array
     {
         $rows = $this->parseFile($file);
         if ($rows === []) {
@@ -66,14 +66,14 @@ class SaleImportService
         $errors = [];
         $warnings = [];
 
-        DB::transaction(function () use ($rows, $actor, $brands, $users, $canAssignOthers, &$created, &$skipped, &$errors, &$warnings) {
+        DB::transaction(function () use ($rows, $actor, $brands, $users, $canAssignOthers, $defaultYear, &$created, &$skipped, &$errors, &$warnings) {
             foreach ($rows as $index => $row) {
                 $rowNum = $index + 2; // header is row 1
                 // Master-sheet footers / team totals have no customer or service — ignore quietly.
                 if ($this->rowLacksSaleData($row)) {
                     continue;
                 }
-                $result = $this->importRow($row, $rowNum, $actor, $brands, $users, $canAssignOthers);
+                $result = $this->importRow($row, $rowNum, $actor, $brands, $users, $canAssignOthers, $defaultYear);
                 if ($result['ok']) {
                     $created++;
                     foreach ($result['warnings'] ?? [] as $w) {
@@ -248,7 +248,8 @@ class SaleImportService
         User $actor,
         Collection $brands,
         Collection $users,
-        bool $canAssignOthers
+        bool $canAssignOthers,
+        ?int $defaultYear = null
     ): array {
         $warnings = [];
         $title = trim($row['title'] ?? '');
@@ -278,9 +279,16 @@ class SaleImportService
             return ['ok' => false, 'message' => "Unknown brand \"{$brandName}\". Use the CRM brand name or its Short code (set on Brands → Edit)."];
         }
 
-        $saleDate = $this->parseDate($row['sale_date'] ?? '');
-        if (! $saleDate) {
-            return ['ok' => false, 'message' => 'Order Date is invalid. Use YYYY-MM-DD or MM/DD/YYYY.'];
+        $parsedDate = $this->parseDate($row['sale_date'] ?? '', $defaultYear);
+        if ($parsedDate === null) {
+            return ['ok' => false, 'message' => 'Order Date is invalid. Use YYYY-MM-DD or MM/DD/YYYY, or dates like “1st August” with Default year on the import form.'];
+        }
+        if (! empty($parsedDate['error'])) {
+            return ['ok' => false, 'message' => $parsedDate['error']];
+        }
+        $saleDate = $parsedDate['date'];
+        foreach ($parsedDate['warnings'] ?? [] as $w) {
+            $warnings[] = $w;
         }
 
         $paid = $this->parseMoney($row['paid'] ?? '0');
@@ -693,19 +701,24 @@ class SaleImportService
         return round((float) $clean, 2);
     }
 
-    private function parseDate(string $raw): ?string
+    /**
+     * @return null|array{date?: string, error?: string, warnings?: list<string>}
+     */
+    private function parseDate(string $raw, ?int $defaultYear = null): ?array
     {
         $raw = trim($raw);
         if ($raw === '') {
             return null;
         }
 
+        $hasYear = (bool) preg_match('/\b(19|20)\d{2}\b/', $raw);
+
         // Prefer US MM/DD/YYYY (sales sheets) before DD/MM/YYYY.
         foreach (['Y-m-d', 'm/d/Y', 'n/j/Y', 'd/m/Y', 'd-m-Y', 'd.m.Y', 'Y/m/d'] as $fmt) {
             try {
                 $dt = Carbon::createFromFormat($fmt, $raw);
                 if ($dt !== false) {
-                    return $dt->format('Y-m-d');
+                    return ['date' => $dt->format('Y-m-d'), 'warnings' => []];
                 }
             } catch (\Throwable) {
                 // try next
@@ -713,10 +726,23 @@ class SaleImportService
         }
 
         try {
-            return Carbon::parse($raw)->format('Y-m-d');
+            $dt = Carbon::parse($raw);
         } catch (\Throwable) {
             return null;
         }
+
+        $warnings = [];
+        if (! $hasYear) {
+            if ($defaultYear === null) {
+                return [
+                    'error' => "Order Date \"{$raw}\" has no year. Set Default year on the import form (e.g. 2024), or put the year in the sheet.",
+                ];
+            }
+            $dt->year($defaultYear);
+            $warnings[] = "Order Date \"{$raw}\" had no year — used Default year {$defaultYear}.";
+        }
+
+        return ['date' => $dt->format('Y-m-d'), 'warnings' => $warnings];
     }
 
     private function norm(string $value): string

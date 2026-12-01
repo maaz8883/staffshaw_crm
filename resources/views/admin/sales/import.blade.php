@@ -53,6 +53,16 @@
                             <div class="invalid-feedback">{{ $message }}</div>
                         @enderror
                     </div>
+                    <div class="mb-3">
+                        <label for="default_year" class="form-label">Default year <span class="text-muted">(optional)</span></label>
+                        <input type="number" name="default_year" id="default_year" class="form-control @error('default_year') is-invalid @enderror"
+                               min="2000" max="2100" placeholder="e.g. 2024"
+                               value="{{ old('default_year') }}">
+                        <div class="form-text">Use when Order Date has no year (e.g. “1st August”). Filename says August 2024 → enter <strong>2024</strong>.</div>
+                        @error('default_year')
+                            <div class="invalid-feedback">{{ $message }}</div>
+                        @enderror
+                    </div>
                     <div class="d-flex gap-2 flex-wrap">
                         <button type="submit" class="btn btn-primary">Import sales</button>
                         <a href="{{ route('admin.sales.import.template') }}" class="btn btn-outline-primary">
@@ -73,7 +83,7 @@
                     <li><strong>Service</strong> — optional; Ebook or Design (skip if your sheet has no such column)</li>
                     <li><strong>PPC</strong> — Yes / No</li>
                     <li><strong>Brand</strong> — CRM brand name <em>or</em> Short code (set on Brands → Edit)</li>
-                    <li><strong>Order Date</strong> — YYYY-MM-DD or MM/DD/YYYY (US)</li>
+                    <li><strong>Order Date</strong> — YYYY-MM-DD or MM/DD/YYYY (US). If sheet has “1st August” without year, set <strong>Default year</strong> on upload</li>
                     <li><strong>Paid Amount + Balance</strong> = total sale amount</li>
                     <li><strong>Status</strong> — Pending, Completed, Cancelled (blank = Completed)</li>
                     <li><strong>Sales Agent</strong> — match CRM user when possible; if the person left / isn’t in CRM, their <em>name is still saved</em> on the sale (shown as Former). If the sheet has no Sales Agent (common on Upsell sheets) but has <strong>Account Manager</strong>, that name is used as the sales agent</li>
