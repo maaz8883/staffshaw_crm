@@ -230,7 +230,7 @@ class CompanyOsServiceApiTest extends TestCase
     public function test_lead_detail_needs_the_read_key(): void
     {
         DB::table('users')->insert(['id' => 7, 'name' => 'Ali Agent', 'email' => 'ali@crm.test']);
-        $lead = Lead::create(['name' => 'Acme Corp', 'email' => 'buyer@acme.test', 'status' => 'new_lead', 'source' => 'website', 'assigned_to' => 7]);
+        $lead = Lead::create(['name' => 'Acme Corp', 'email' => 'buyer@acme.test', 'status' => 'new_lead', 'source' => 'website', 'assigned_to' => 7, 'tracking' => ['page_url' => 'https://orbit.test/book-editing-services']]);
         LeadActivity::create(['lead_id' => $lead->id, 'type' => 'note', 'body' => 'Asked for pricing']);
 
         $this->getJson("/api/v1/service/leads/{$lead->id}")->assertStatus(401);
@@ -239,6 +239,7 @@ class CompanyOsServiceApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.email', 'buyer@acme.test')
             ->assertJsonPath('data.assigned_to.name', 'Ali Agent')
+            ->assertJsonPath('data.page_url', 'https://orbit.test/book-editing-services')
             ->assertJsonPath('data.recent_activities.0.body', 'Asked for pricing');
 
         $this->getJson('/api/v1/service/leads/999', $this->auth())->assertStatus(404);

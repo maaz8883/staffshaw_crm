@@ -110,6 +110,7 @@ class ServiceLeadController extends Controller
             'source' => $l->source,
             'channel' => $l->channel,
             'campaign' => $l->campaign,
+            'page_url' => is_array($l->tracking) ? ($l->tracking['page_url'] ?? $l->tracking['landing_page'] ?? null) : null,
             'status' => $l->status,
             'lead_value' => $l->lead_value !== null ? (float) $l->lead_value : null,
             'tags' => $l->tags,
