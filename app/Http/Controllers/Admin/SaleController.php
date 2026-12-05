@@ -18,6 +18,7 @@ use App\Services\BriefFormSchemaService;
 use App\Support\BriefFormSupport;
 use App\Support\BriefSubmissionDisplay;
 use App\Support\BriefSubmissionLabels;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -272,17 +273,22 @@ class SaleController extends Controller
                     '.',
                     ''
                 );
+                $today = now()->toDateString();
                 $label = $sale->is_refunded
-                    ? '<div class="small text-danger mt-1">'.$refundAmt.'</div>'
+                    ? '<div class="small text-danger mt-1">'.$refundAmt
+                        .($sale->refunded_at ? '<br><span class="text-muted">'.$sale->refunded_at->format('d M Y').'</span>' : '')
+                        .'</div>'
                     : '';
 
                 return '<form action="'.$url.'" method="POST" class="d-inline js-refund-toggle-form"'
                     .' data-sale-id="'.$sale->id.'"'
                     .' data-max="'.$max.'"'
                     .' data-default="'.$default.'"'
+                    .' data-default-date="'.$today.'"'
                     .' data-refunded="'.($sale->is_refunded ? '1' : '0').'">'
                     .'<input type="hidden" name="_token" value="'.$csrf.'">'
                     .'<input type="hidden" name="refunded_amount" value="">'
+                    .'<input type="hidden" name="refunded_at" value="">'
                     .'<div class="form-check form-switch mb-0 d-flex justify-content-center">'
                     .'<input class="form-check-input js-refund-switch" type="checkbox" role="switch" '.$checked
                     .' title="Mark refunded / revert" aria-label="Refunded">'
@@ -309,17 +315,22 @@ class SaleController extends Controller
                     '.',
                     ''
                 );
+                $today = now()->toDateString();
                 $label = $sale->is_chargeback
-                    ? '<div class="small text-danger mt-1">'.$cbAmt.'</div>'
+                    ? '<div class="small text-danger mt-1">'.$cbAmt
+                        .($sale->chargeback_at ? '<br><span class="text-muted">'.$sale->chargeback_at->format('d M Y').'</span>' : '')
+                        .'</div>'
                     : '';
 
                 return '<form action="'.$url.'" method="POST" class="d-inline js-chargeback-toggle-form"'
                     .' data-sale-id="'.$sale->id.'"'
                     .' data-max="'.$max.'"'
                     .' data-default="'.$default.'"'
+                    .' data-default-date="'.$today.'"'
                     .' data-chargeback="'.($sale->is_chargeback ? '1' : '0').'">'
                     .'<input type="hidden" name="_token" value="'.$csrf.'">'
                     .'<input type="hidden" name="chargeback_amount" value="">'
+                    .'<input type="hidden" name="chargeback_at" value="">'
                     .'<div class="form-check form-switch mb-0 d-flex justify-content-center">'
                     .'<input class="form-check-input js-chargeback-switch" type="checkbox" role="switch" '.$checked
                     .' title="Mark chargeback / revert" aria-label="Chargeback">'
@@ -800,11 +811,14 @@ class SaleController extends Controller
             $maxRefund = round((float) $sale->amount, 2);
             $validated = $request->validate([
                 'refunded_amount' => ['required', 'numeric', 'min:0.01', 'max:'.$maxRefund],
+                'refunded_at' => ['required', 'date'],
             ], [
                 'refunded_amount.required' => 'Enter how much is being refunded.',
                 'refunded_amount.max' => 'Refund cannot exceed the sale amount ($'.number_format($maxRefund, 2).').',
+                'refunded_at.required' => 'Select the refund date.',
             ]);
             $refundedAmount = round((float) $validated['refunded_amount'], 2);
+            $refundedAt = Carbon::parse($validated['refunded_at'])->startOfDay();
 
             $prev = $sale->status === Sale::STATUS_REFUNDED
                 ? ($sale->status_before_refund ?? 'completed')
@@ -817,7 +831,7 @@ class SaleController extends Controller
 
             $sale->update([
                 'is_refunded'          => true,
-                'refunded_at'          => now(),
+                'refunded_at'          => $refundedAt,
                 'refunded_by'          => Auth::id(),
                 'refunded_amount'      => $refundedAmount,
                 'status_before_refund' => $prev,
@@ -827,7 +841,7 @@ class SaleController extends Controller
             ActivityLogger::log(
                 Auth::user(),
                 UserActivityLog::TYPE_SALE_REFUNDED,
-                "Marked sale as refunded: {$sale->title} (refund \$".number_format($refundedAmount, 2).' of $'.number_format((float) $sale->amount, 2).')'
+                "Marked sale as refunded: {$sale->title} (refund \$".number_format($refundedAmount, 2).' of $'.number_format((float) $sale->amount, 2).' on '.$refundedAt->format('d M Y').')'
             );
         } else {
             $restore = $sale->is_chargeback
@@ -870,11 +884,14 @@ class SaleController extends Controller
             $maxChargeback = round((float) $sale->amount, 2);
             $validated = $request->validate([
                 'chargeback_amount' => ['required', 'numeric', 'min:0.01', 'max:'.$maxChargeback],
+                'chargeback_at' => ['required', 'date'],
             ], [
                 'chargeback_amount.required' => 'Enter how much is being charged back.',
                 'chargeback_amount.max' => 'Chargeback cannot exceed the sale amount ($'.number_format($maxChargeback, 2).').',
+                'chargeback_at.required' => 'Select the chargeback / dispute date.',
             ]);
             $chargebackAmount = round((float) $validated['chargeback_amount'], 2);
+            $chargebackAt = Carbon::parse($validated['chargeback_at'])->startOfDay();
 
             $prev = $sale->status === Sale::STATUS_CHARGEBACK
                 ? ($sale->status_before_chargeback ?? 'completed')
@@ -887,7 +904,7 @@ class SaleController extends Controller
 
             $sale->update([
                 'is_chargeback' => true,
-                'chargeback_at' => now(),
+                'chargeback_at' => $chargebackAt,
                 'chargeback_by' => Auth::id(),
                 'chargeback_amount' => $chargebackAmount,
                 'status_before_chargeback' => $prev,
@@ -897,7 +914,7 @@ class SaleController extends Controller
             ActivityLogger::log(
                 Auth::user(),
                 UserActivityLog::TYPE_SALE_CHARGEBACK,
-                "Marked sale as chargeback: {$sale->title} (chargeback \$".number_format($chargebackAmount, 2).' of $'.number_format((float) $sale->amount, 2).')'
+                "Marked sale as chargeback: {$sale->title} (chargeback \$".number_format($chargebackAmount, 2).' of $'.number_format((float) $sale->amount, 2).' on '.$chargebackAt->format('d M Y').')'
             );
         } else {
             $restore = $sale->is_refunded

@@ -22,6 +22,7 @@ use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\ProfileController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\SaleController;
+use App\Http\Controllers\Admin\SaleDisputeController;
 use App\Http\Controllers\Admin\SaleImportController;
 use App\Http\Controllers\Admin\TargetController;
 use App\Http\Controllers\Admin\TeamController;
@@ -345,6 +346,11 @@ Route::prefix('admin')->group(function () {
             Route::get('sales/{sale}/brief-document/{brandBriefForm}', [SaleController::class, 'downloadBriefDocument'])->name('admin.sales.brief-document');
             Route::post('sales/{sale}/toggle-refund', [SaleController::class, 'toggleRefund'])->name('admin.sales.toggle-refund');
             Route::post('sales/{sale}/toggle-chargeback', [SaleController::class, 'toggleChargeback'])->name('admin.sales.toggle-chargeback');
+
+            Route::get('disputes', [SaleDisputeController::class, 'index'])->name('admin.disputes.index');
+            Route::get('disputes/create', [SaleDisputeController::class, 'create'])->name('admin.disputes.create');
+            Route::get('disputes/search-sales', [SaleDisputeController::class, 'searchSales'])->name('admin.disputes.search-sales');
+            Route::post('disputes', [SaleDisputeController::class, 'store'])->name('admin.disputes.store');
 
             Route::get('invoices/create', [InvoiceController::class, 'create'])->name('admin.invoices.create');
             Route::post('invoices', [InvoiceController::class, 'storeStandalone'])->name('admin.invoices.store-standalone');

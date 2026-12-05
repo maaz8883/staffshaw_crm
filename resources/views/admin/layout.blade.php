@@ -93,7 +93,7 @@
                     }
                     $pendingJoinRequestCount = $jrQuery->count();
                 }
-                $salesGroupActive = request()->routeIs(['admin.sales.*', 'admin.invoices.*']);
+                $salesGroupActive = request()->routeIs(['admin.sales.*', 'admin.invoices.*', 'admin.disputes.*']);
             @endphp
 
             <li class="nav-item">
@@ -131,6 +131,11 @@
                     <li class="nav-item">
                         <a class="nav-link {{ request()->routeIs('admin.sales.*') ? 'active' : '' }}" href="{{ route('admin.sales.index') }}" title="Sales">
                             <i class="bi bi-bag-check"></i> <span class="nav-label">Sales</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {{ request()->routeIs('admin.disputes.*') ? 'active' : '' }}" href="{{ route('admin.disputes.index') }}" title="Refunds & Chargebacks">
+                            <i class="bi bi-arrow-repeat"></i> <span class="nav-label">Refunds & Chargebacks</span>
                         </a>
                     </li>
                     <li class="nav-item">

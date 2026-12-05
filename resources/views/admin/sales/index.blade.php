@@ -348,7 +348,7 @@ $(function () {
         new bootstrap.Modal(document.getElementById('rejectModal')).show();
     });
 
-    function bindMoneyToggle(switchSelector, activeAttr, amountField, title, confirmLabel) {
+    function bindMoneyToggle(switchSelector, activeAttr, amountField, dateField, title, confirmLabel) {
         $(document).on('change', switchSelector, function () {
             var input = this;
             var form = $(input).closest('form')[0];
@@ -376,26 +376,44 @@ $(function () {
 
             var max = form.getAttribute('data-max') || '0';
             var def = form.getAttribute('data-default') || max;
-            var hidden = form.querySelector('input[name="' + amountField + '"]');
+            var defDate = form.getAttribute('data-default-date') || new Date().toISOString().slice(0, 10);
+            var hiddenAmount = form.querySelector('input[name="' + amountField + '"]');
+            var hiddenDate = form.querySelector('input[name="' + dateField + '"]');
 
             if (window.Swal) {
                 Swal.fire({
-                    title: title + ' amount',
-                    input: 'number',
-                    inputLabel: 'How much? (max $' + max + ')',
-                    inputValue: def,
-                    inputAttributes: { min: '0.01', max: max, step: '0.01' },
+                    title: title,
+                    html:
+                        '<label class="form-label small text-start d-block mb-1">Amount (max $' + max + ')</label>' +
+                        '<input id="swal-money-amount" type="number" class="swal2-input m-0 mb-2" min="0.01" max="' + max + '" step="0.01" value="' + def + '" style="width:100%">' +
+                        '<label class="form-label small text-start d-block mb-1">' + title + ' date</label>' +
+                        '<input id="swal-money-date" type="date" class="swal2-input m-0" value="' + defDate + '" style="width:100%">',
                     showCancelButton: true,
                     confirmButtonText: confirmLabel,
-                    inputValidator: function (value) {
-                        var n = parseFloat(value);
-                        if (!n || n <= 0) return 'Enter the amount';
-                        if (n > parseFloat(max)) return 'Cannot exceed $' + max;
-                        return null;
+                    focusConfirm: false,
+                    preConfirm: function () {
+                        var amountEl = document.getElementById('swal-money-amount');
+                        var dateEl = document.getElementById('swal-money-date');
+                        var n = parseFloat(amountEl && amountEl.value);
+                        var d = dateEl && dateEl.value;
+                        if (!n || n <= 0) {
+                            Swal.showValidationMessage('Enter the amount');
+                            return false;
+                        }
+                        if (n > parseFloat(max)) {
+                            Swal.showValidationMessage('Cannot exceed $' + max);
+                            return false;
+                        }
+                        if (!d) {
+                            Swal.showValidationMessage('Select the date');
+                            return false;
+                        }
+                        return { amount: n, date: d };
                     }
                 }).then(function (r) {
-                    if (r.isConfirmed) {
-                        if (hidden) hidden.value = r.value;
+                    if (r.isConfirmed && r.value) {
+                        if (hiddenAmount) hiddenAmount.value = r.value.amount;
+                        if (hiddenDate) hiddenDate.value = r.value.date;
                         form.submit();
                     } else {
                         input.checked = false;
@@ -409,14 +427,21 @@ $(function () {
                     alert('Enter a valid amount up to $' + max);
                     return;
                 }
-                if (hidden) hidden.value = n;
+                var d = prompt(title + ' date (YYYY-MM-DD)', defDate);
+                if (!d) {
+                    input.checked = false;
+                    alert('Select the date');
+                    return;
+                }
+                if (hiddenAmount) hiddenAmount.value = n;
+                if (hiddenDate) hiddenDate.value = d;
                 form.submit();
             }
         });
     }
 
-    bindMoneyToggle('.js-refund-switch', 'data-refunded', 'refunded_amount', 'Refund', 'Mark refunded');
-    bindMoneyToggle('.js-chargeback-switch', 'data-chargeback', 'chargeback_amount', 'Chargeback', 'Mark chargeback');
+    bindMoneyToggle('.js-refund-switch', 'data-refunded', 'refunded_amount', 'refunded_at', 'Refund', 'Mark refunded');
+    bindMoneyToggle('.js-chargeback-switch', 'data-chargeback', 'chargeback_amount', 'chargeback_at', 'Chargeback', 'Mark chargeback');
 });
 </script>
 @endsection

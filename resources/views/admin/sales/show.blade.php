@@ -147,7 +147,7 @@
                 @if($sale->is_refunded)
                     <span class="badge bg-danger ms-2">Refunded ${{ number_format((float) ($sale->refunded_amount ?? $sale->amount), 2) }}</span>
                     @if($sale->refunded_at)
-                        <span class="text-muted small ms-1">{{ $sale->refunded_at->format('d M Y H:i') }}</span>
+                        <span class="text-muted small ms-1">on {{ $sale->refunded_at->format('d M Y') }}</span>
                     @endif
                     @if($sale->refundedBy)
                         <span class="text-muted small">· {{ $sale->refundedBy->name }}</span>
@@ -156,7 +156,7 @@
                 @if($sale->is_chargeback)
                     <span class="badge bg-dark ms-2">Chargeback ${{ number_format((float) ($sale->chargeback_amount ?? $sale->amount), 2) }}</span>
                     @if($sale->chargeback_at)
-                        <span class="text-muted small ms-1">{{ $sale->chargeback_at->format('d M Y H:i') }}</span>
+                        <span class="text-muted small ms-1">on {{ $sale->chargeback_at->format('d M Y') }}</span>
                     @endif
                     @if($sale->chargebackBy)
                         <span class="text-muted small">· {{ $sale->chargebackBy->name }}</span>
@@ -188,6 +188,11 @@
                             value="{{ number_format((float) ($sale->received_amount > 0 ? $sale->received_amount : $sale->amount), 2, '.', '') }}"
                             placeholder="Refund amount" required>
                     </div>
+                    <div class="mb-2" style="max-width:220px">
+                        <label for="refunded_at" class="form-label small text-muted mb-0">Refund date</label>
+                        <input type="date" name="refunded_at" id="refunded_at" class="form-control form-control-sm"
+                            value="{{ now()->toDateString() }}" required>
+                    </div>
                     <div class="form-text mb-2">Max ${{ number_format((float) $sale->amount, 2) }} (sale total)</div>
                     @endif
                     <div class="form-check form-switch mb-0">
@@ -215,6 +220,11 @@
                             max="{{ number_format((float) $sale->amount, 2, '.', '') }}"
                             value="{{ number_format((float) ($sale->received_amount > 0 ? $sale->received_amount : $sale->amount), 2, '.', '') }}"
                             placeholder="Chargeback amount" required>
+                    </div>
+                    <div class="mb-2" style="max-width:220px">
+                        <label for="chargeback_at" class="form-label small text-muted mb-0">Chargeback / dispute date</label>
+                        <input type="date" name="chargeback_at" id="chargeback_at" class="form-control form-control-sm"
+                            value="{{ now()->toDateString() }}" required>
                     </div>
                     <div class="form-text mb-2">Max ${{ number_format((float) $sale->amount, 2) }} (sale total)</div>
                     @endif
@@ -524,6 +534,7 @@ $(function () {
         }
 
         var amountInput = form.querySelector('input[name="refunded_amount"]');
+        var dateInput = form.querySelector('input[name="refunded_at"]');
         var amount = amountInput ? parseFloat(amountInput.value) : NaN;
         var max = parseFloat(form.getAttribute('data-max') || '0');
         if (!amount || amount <= 0 || amount > max) {
@@ -532,6 +543,12 @@ $(function () {
             } else {
                 alert('Enter a valid refund amount (max $' + max.toFixed(2) + ')');
             }
+            input.checked = false;
+            return;
+        }
+        if (!dateInput || !dateInput.value) {
+            if (window.Swal) Swal.fire({ icon: 'error', title: 'Select the refund date' });
+            else alert('Select the refund date');
             input.checked = false;
             return;
         }
@@ -564,6 +581,7 @@ $(function () {
         }
 
         var amountInput = form.querySelector('input[name="chargeback_amount"]');
+        var dateInput = form.querySelector('input[name="chargeback_at"]');
         var amount = amountInput ? parseFloat(amountInput.value) : NaN;
         var max = parseFloat(form.getAttribute('data-max') || '0');
         if (!amount || amount <= 0 || amount > max) {
@@ -572,6 +590,12 @@ $(function () {
             } else {
                 alert('Enter a valid chargeback amount (max $' + max.toFixed(2) + ')');
             }
+            input.checked = false;
+            return;
+        }
+        if (!dateInput || !dateInput.value) {
+            if (window.Swal) Swal.fire({ icon: 'error', title: 'Select the chargeback / dispute date' });
+            else alert('Select the chargeback / dispute date');
             input.checked = false;
             return;
         }
