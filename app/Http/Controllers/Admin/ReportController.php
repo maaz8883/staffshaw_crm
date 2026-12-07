@@ -488,12 +488,17 @@ class ReportController extends Controller
         $salesInPeriod = $ctx['salesInPeriod'];
         $approvedCompleted = $ctx['approvedCompleted'];
 
+        $merchantExpr = "COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —')";
+
+        // select() replaces sales.* from salesBaseQuery — selectRaw alone would keep it and break ONLY_FULL_GROUP_BY.
         $base = (clone $approvedCompleted)
             ->toBase()
-            ->selectRaw("COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —') as merchant_name")
-            ->selectRaw('COUNT(*) as transactions')
-            ->selectRaw('SUM(amount) as gross_total')
-            ->groupBy(DB::raw("COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —')"))
+            ->select([
+                DB::raw("{$merchantExpr} as merchant_name"),
+                DB::raw('COUNT(*) as transactions'),
+                DB::raw('SUM(amount) as gross_total'),
+            ])
+            ->groupBy(DB::raw($merchantExpr))
             ->orderByDesc('gross_total')
             ->get();
 
@@ -502,10 +507,12 @@ class ReportController extends Controller
                 $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
             })
             ->toBase()
-            ->selectRaw("COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —') as merchant_name")
-            ->selectRaw('COUNT(*) as refund_count')
-            ->selectRaw('SUM(COALESCE(refunded_amount, amount)) as refunded_total')
-            ->groupBy(DB::raw("COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —')"))
+            ->select([
+                DB::raw("{$merchantExpr} as merchant_name"),
+                DB::raw('COUNT(*) as refund_count'),
+                DB::raw('SUM(COALESCE(refunded_amount, amount)) as refunded_total'),
+            ])
+            ->groupBy(DB::raw($merchantExpr))
             ->get()
             ->keyBy('merchant_name');
 
@@ -514,10 +521,12 @@ class ReportController extends Controller
                 $q->where('is_chargeback', true)->orWhere('status', Sale::STATUS_CHARGEBACK);
             })
             ->toBase()
-            ->selectRaw("COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —') as merchant_name")
-            ->selectRaw('COUNT(*) as chargeback_count')
-            ->selectRaw('SUM(COALESCE(chargeback_amount, amount)) as chargeback_total')
-            ->groupBy(DB::raw("COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —')"))
+            ->select([
+                DB::raw("{$merchantExpr} as merchant_name"),
+                DB::raw('COUNT(*) as chargeback_count'),
+                DB::raw('SUM(COALESCE(chargeback_amount, amount)) as chargeback_total'),
+            ])
+            ->groupBy(DB::raw($merchantExpr))
             ->get()
             ->keyBy('merchant_name');
 
