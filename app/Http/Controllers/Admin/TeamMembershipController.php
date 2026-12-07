@@ -53,11 +53,12 @@ class TeamMembershipController extends Controller
             if ($membership?->status === TeamMembership::STATUS_APPROVED) {
                 $team->current_target = (float) (\App\Support\TargetCarryForward::effective(TeamTarget::class, ['team_id' => $team->id], $month, $year)?->target_amount ?? 0);
 
-                $team->current_revenue = (float) Sale::where('team_id', $team->id)
-                    ->where('approval_status', Sale::APPROVAL_APPROVED)
-                    ->where('status', 'completed')
-                    ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-                    ->sum('amount');
+                $team->current_revenue = Sale::sumNet(
+                    Sale::query()
+                        ->towardRevenue()
+                        ->where('team_id', $team->id)
+                        ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+                );
 
                 $team->target_month_label = $monthStart->format('F Y');
             }

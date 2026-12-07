@@ -284,9 +284,18 @@ class ClientController extends Controller
         $this->scopeSalesForViewer($salesQuery);
         $sales = $salesQuery->latest('sale_date')->get();
 
-        $totalSaleAmount = $sales->sum('amount');
+        $totalSaleAmount = round((float) $sales->sum(fn (Sale $s) => $s->netAmount()), 2);
         $totalReceived   = $sales->sum('received_amount');
-        $totalRemaining  = max(0, $totalSaleAmount - $totalReceived);
+        // Refunded/chargeback sales are closed for AR — don't keep an open balance on them.
+        $totalRemaining  = round((float) $sales->sum(function (Sale $s) {
+            if ($s->is_refunded || $s->is_chargeback
+                || $s->status === Sale::STATUS_REFUNDED
+                || $s->status === Sale::STATUS_CHARGEBACK) {
+                return 0;
+            }
+
+            return $s->remainingAmount();
+        }), 2);
 
         $visibleSaleIds = $sales->pluck('id');
         $invoices = Invoice::query()

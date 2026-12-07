@@ -94,18 +94,16 @@ class TargetController extends Controller
         $achievedByUser = collect();
         if ($agentIds->isNotEmpty()) {
             $achievedByUser = Sale::query()
-                ->where('approval_status', Sale::APPROVAL_APPROVED)
-                ->where('status', 'completed')
+                ->towardRevenue()
                 ->whereBetween('sale_date', [$start->toDateString(), $end->toDateString()])
                 ->whereIn('user_id', $agentIds)
-                ->selectRaw('user_id, SUM(amount) as total')
+                ->selectRaw('user_id, SUM('.Sale::netAmountSql().') as total')
                 ->groupBy('user_id')
                 ->pluck('total', 'user_id');
         }
 
         $todayQuery = Sale::query()
-            ->where('approval_status', Sale::APPROVAL_APPROVED)
-            ->where('status', 'completed')
+            ->towardRevenue()
             ->whereDate('sale_date', now()->toDateString());
         if ($isAdmin) {
             // full org today
@@ -117,7 +115,7 @@ class TargetController extends Controller
         } else {
             $todayQuery->where('user_id', $authUser->id);
         }
-        $today = (float) $todayQuery->sum('amount');
+        $today = Sale::sumNet($todayQuery);
 
         $teams->each(function (Team $team) use ($month, $year, $authUser, $isSubTeamHead, $achievedByUser) {
             // Target in force: this month's, else carried from the latest earlier month

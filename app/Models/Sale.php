@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -269,6 +270,59 @@ class Sale extends Model
     public function remainingAmount(): float
     {
         return round(max(0, (float) $this->amount - (float) $this->received_amount), 2);
+    }
+
+    /**
+     * Amount kept after refund / chargeback (partial refund keeps the rest).
+     * Example: $240 sale, $40 refund → $200.
+     */
+    public function netAmount(): float
+    {
+        $amount = (float) $this->amount;
+        $less = 0.0;
+        if ($this->is_refunded || $this->status === self::STATUS_REFUNDED) {
+            $less += (float) ($this->refunded_amount ?? $amount);
+        }
+        if ($this->is_chargeback || $this->status === self::STATUS_CHARGEBACK) {
+            $less += (float) ($this->chargeback_amount ?? $amount);
+        }
+
+        return round(max(0, $amount - $less), 2);
+    }
+
+    /** SQL for SUM/SELECT of {@see netAmount()} (table-qualified). */
+    public static function netAmountSql(string $table = 'sales'): string
+    {
+        $refunded = self::STATUS_REFUNDED;
+        $chargeback = self::STATUS_CHARGEBACK;
+
+        return "GREATEST(0, {$table}.amount"
+            ." - IF({$table}.is_refunded = 1 OR {$table}.status = '{$refunded}', COALESCE({$table}.refunded_amount, {$table}.amount), 0)"
+            ." - IF({$table}.is_chargeback = 1 OR {$table}.status = '{$chargeback}', COALESCE({$table}.chargeback_amount, {$table}.amount), 0))";
+    }
+
+    public static function sumNet(Builder $query): float
+    {
+        $table = $query->getModel()->getTable();
+
+        return round((float) (clone $query)->sum(DB::raw(self::netAmountSql($table))), 2);
+    }
+
+    /**
+     * Approved sales that count toward revenue: completed, or refunded/chargeback (at net).
+     * Pending / cancelled do not count.
+     */
+    public function scopeTowardRevenue(Builder $query): Builder
+    {
+        return $query
+            ->where('approval_status', self::APPROVAL_APPROVED)
+            ->where(function (Builder $q) {
+                $q->where('status', 'completed')
+                    ->orWhere('is_refunded', true)
+                    ->orWhere('is_chargeback', true)
+                    ->orWhere('status', self::STATUS_REFUNDED)
+                    ->orWhere('status', self::STATUS_CHARGEBACK);
+            });
     }
 
     /** Live CRM user, or imported historical name when that person is no longer in the system. */

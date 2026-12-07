@@ -28,15 +28,14 @@ class ServiceSummary
         $range = [$from->toDateString(), $to->toDateString()];
         $notVoid = fn ($q) => $q->where('status', '!=', Invoice::STATUS_VOID);
 
-        $bookedQuery = $this->approved()->whereBetween('sale_date', $range)
-            ->where('is_refunded', false)->where('is_chargeback', false);
+        // Gross booked (refunds shown separately via refunded_amount).
+        $bookedQuery = $this->approved()->whereBetween('sale_date', $range);
         $booked = (float) (clone $bookedQuery)->sum('amount');
         $salesCount = (clone $bookedQuery)->count();
 
-        $completedRevenue = (float) $this->approved()
-            ->where('status', 'completed')
-            ->whereBetween('sale_date', $range)
-            ->sum('amount');
+        $completedRevenue = Sale::sumNet(
+            Sale::query()->towardRevenue()->whereBetween('sale_date', $range)
+        );
 
         $receiptsIn = (float) Invoice::query()->whereNotNull('sale_id')->tap($notVoid)
             ->whereBetween('issued_at', $range)->sum('amount');
@@ -121,8 +120,6 @@ class ServiceSummary
     {
         $rows = $this->approved()
             ->whereBetween('sale_date', $range)
-            ->where('is_refunded', false)
-            ->where('is_chargeback', false)
             ->selectRaw('team_id, COUNT(*) as sales_count, SUM(amount) as booked, SUM(received_amount) as received')
             ->groupBy('team_id')
             ->get();

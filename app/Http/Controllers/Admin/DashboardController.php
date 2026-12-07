@@ -81,21 +81,21 @@ class DashboardController extends Controller
         return Sale::where('approval_status', Sale::APPROVAL_APPROVED);
     }
 
-    /** Revenue in calendar month (approved + completed). */
+    /** Revenue in calendar month (approved completed + partial/full refunds at net). */
     private static function monthlyCompletedRevenue(int $year, int $month, ?callable $scope = null): float
     {
         $start = Carbon::createFromDate($year, $month, 1)->startOfDay();
         $end = (clone $start)->endOfMonth();
 
-        $q = self::approved()
-            ->where('status', 'completed')
+        $q = Sale::query()
+            ->towardRevenue()
             ->whereBetween('sale_date', [$start->toDateString(), $end->toDateString()]);
 
         if ($scope !== null) {
             $scope($q);
         }
 
-        return (float) $q->sum('amount');
+        return Sale::sumNet($q);
     }
 
     private static function achievementPercent(float $achieved, float $target): ?float
@@ -124,10 +124,10 @@ class DashboardController extends Controller
         $invoiceModel = \App\Models\Invoice::class;
         $notVoid = fn ($q) => $q->where('status', '!=', \App\Models\Invoice::STATUS_VOID);
 
-        $booked = (float) self::approved()->whereBetween('sale_date', $range)
-            ->where('is_refunded', false)->where('is_chargeback', false)->sum('amount');
-        $salesCount = self::approved()->whereBetween('sale_date', $range)
-            ->where('is_refunded', false)->where('is_chargeback', false)->count();
+        // Gross booked (includes refunded sales); Refunds card subtracts via refunded_amount.
+        // Partial refund $240→$40: booked keeps $240, refunds shows $40.
+        $booked = (float) self::approved()->whereBetween('sale_date', $range)->sum('amount');
+        $salesCount = self::approved()->whereBetween('sale_date', $range)->count();
         $receiptsIn = (float) $invoiceModel::query()->whereNotNull('sale_id')->tap($notVoid)->whereBetween('issued_at', $range)->sum('amount');
         $paymentsIn = (float) \App\Models\InvoicePayment::query()
             ->whereBetween('paid_at', $range)
@@ -238,7 +238,7 @@ class DashboardController extends Controller
             'sales_completed' => self::approved()->where('status', 'completed')->count(),
             'sales_pending' => self::approved()->where('status', 'pending')->count(),
             'sales_cancelled' => self::approved()->where('status', 'cancelled')->count(),
-            'total_revenue' => self::approved()->where('status', 'completed')->sum('amount'),
+            'total_revenue' => Sale::sumNet(Sale::query()->towardRevenue()),
             'pending_approval' => Sale::where('approval_status', Sale::APPROVAL_PENDING)->count(),
         ];
 
@@ -267,10 +267,9 @@ class DashboardController extends Controller
                 $teamIds = $company->teams->pluck('id');
 
                 $company->sales_count = self::approved()->where('company_id', $company->id)->count();
-                $company->revenue = self::approved()
-                    ->where('company_id', $company->id)
-                    ->where('status', 'completed')
-                    ->sum('amount');
+                $company->revenue = Sale::sumNet(
+                    Sale::query()->towardRevenue()->where('company_id', $company->id)
+                );
 
                 $company->team_target = TeamTarget::whereIn('team_id', $teamIds)
                     ->where('month', $month)->where('year', $year)
@@ -286,8 +285,8 @@ class DashboardController extends Controller
             ->whereDoesntHave('team', fn (Builder $q) => $q->where('is_production', true))
             ->get()
             ->map(function ($u) use ($month, $year) {
-                $u->total_sales = self::approved()->where('user_id', $u->id)->where('status', 'completed')->count();
-                $u->total_amount = self::approved()->where('user_id', $u->id)->where('status', 'completed')->sum('amount');
+                $u->total_sales = Sale::query()->towardRevenue()->where('user_id', $u->id)->count();
+                $u->total_amount = Sale::sumNet(Sale::query()->towardRevenue()->where('user_id', $u->id));
                 $u->month_target = UserTarget::where('user_id', $u->id)
                     ->where('month', $month)->where('year', $year)
                     ->value('target_amount') ?? 0;
@@ -301,11 +300,11 @@ class DashboardController extends Controller
         // Charts: 30-day revenue trend (approved + completed)
         $trendStart = now()->subDays(29)->startOfDay();
         $trendEnd = now()->endOfDay();
-        $dailyRevenueRows = self::approved()
-            ->where('status', 'completed')
+        $dailyRevenueRows = Sale::query()
+            ->towardRevenue()
             ->whereBetween('sale_date', [$trendStart->toDateString(), $trendEnd->toDateString()])
             ->toBase()
-            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM(amount) as total'))
+            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM('.Sale::netAmountSql().') as total'))
             ->groupBy(DB::raw('DATE(sale_date)'))
             ->pluck('total', 'd');
 
@@ -360,12 +359,12 @@ class DashboardController extends Controller
         $monthStart = Carbon::createFromDate($year, $month, 1)->startOfDay();
         $monthEnd = (clone $monthStart)->endOfMonth();
 
-        $monthlyByTeam = self::approved()
-            ->where('status', 'completed')
+        $monthlyByTeam = Sale::query()
+            ->towardRevenue()
             ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
             ->whereNotNull('team_id')
             ->toBase()
-            ->select('team_id', DB::raw('SUM(amount) as total'))
+            ->select('team_id', DB::raw('SUM('.Sale::netAmountSql().') as total'))
             ->groupBy('team_id')
             ->pluck('total', 'team_id');
 
@@ -389,14 +388,14 @@ class DashboardController extends Controller
             ->pluck('target_amount', 'user_id');
 
         // Member sales/revenue use the same month as targets (not all-time).
-        $salesStatsByUser = self::approved()
-            ->where('status', 'completed')
+        $salesStatsByUser = Sale::query()
+            ->towardRevenue()
             ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
             ->toBase()
             ->select(
                 'user_id',
                 DB::raw('COUNT(*) as sales_count'),
-                DB::raw('SUM(amount) as sale_amount')
+                DB::raw('SUM('.Sale::netAmountSql().') as sale_amount')
             )
             ->groupBy('user_id')
             ->get()
@@ -594,7 +593,7 @@ class DashboardController extends Controller
             'teams_count' => Team::where('company_id', $company->id)->count(),
             'users_count' => User::where('company_id', $company->id)->count(),
             'sales_count' => self::approved()->where('company_id', $company->id)->count(),
-            'revenue' => self::approved()->where('company_id', $company->id)->where('status', 'completed')->sum('amount'),
+            'revenue' => Sale::sumNet(Sale::query()->towardRevenue()->where('company_id', $company->id)),
         ] : [];
 
         $recentSales = Sale::query()
@@ -607,12 +606,12 @@ class DashboardController extends Controller
         // Team charts: last 14 days + status mix for headed teams
         $agentTrendStart = now()->subDays(13)->startOfDay();
         $agentTrendEnd = now()->endOfDay();
-        $teamDailyRows = self::approved()
+        $teamDailyRows = Sale::query()
+            ->towardRevenue()
             ->whereIn('team_id', $teamIds->isEmpty() ? [0] : $teamIds)
-            ->where('status', 'completed')
             ->whereBetween('sale_date', [$agentTrendStart->toDateString(), $agentTrendEnd->toDateString()])
             ->toBase()
-            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM(amount) as total'))
+            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM('.Sale::netAmountSql().') as total'))
             ->groupBy(DB::raw('DATE(sale_date)'))
             ->pluck('total', 'd');
 
@@ -656,11 +655,12 @@ class DashboardController extends Controller
                     ->unique()
                     ->values();
 
-                $subTeamRevenue = self::approved()
-                    ->where('status', 'completed')
-                    ->whereIn('user_id', $subTeamMemberIds->isEmpty() ? [0] : $subTeamMemberIds)
-                    ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-                    ->sum('amount');
+                $subTeamRevenue = Sale::sumNet(
+                    Sale::query()
+                        ->towardRevenue()
+                        ->whereIn('user_id', $subTeamMemberIds->isEmpty() ? [0] : $subTeamMemberIds)
+                        ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+                );
 
                 $targetAmt = (float) ($subTeamTarget?->target_amount ?? 0);
                 $revenueAmt = (float) $subTeamRevenue;
@@ -774,15 +774,15 @@ class DashboardController extends Controller
             ->where('year', $year)
             ->pluck('target_amount', 'user_id');
 
-        $salesStatsByUser = self::approved()
-            ->where('status', 'completed')
+        $salesStatsByUser = Sale::query()
+            ->towardRevenue()
             ->whereIn('user_id', $subTeamMemberIds->isEmpty() ? [0] : $subTeamMemberIds)
             ->whereBetween('sale_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
             ->toBase()
             ->select(
                 'user_id',
                 DB::raw('COUNT(*) as sales_count'),
-                DB::raw('SUM(amount) as sale_amount')
+                DB::raw('SUM('.Sale::netAmountSql().') as sale_amount')
             )
             ->groupBy('user_id')
             ->get()
@@ -853,12 +853,12 @@ class DashboardController extends Controller
 
         $trendStart = now()->subDays(13)->startOfDay();
         $trendEnd = now()->endOfDay();
-        $dailyRows = self::approved()
-            ->where('status', 'completed')
+        $dailyRows = Sale::query()
+            ->towardRevenue()
             ->whereIn('user_id', $subTeamMemberIds->isEmpty() ? [0] : $subTeamMemberIds)
             ->whereBetween('sale_date', [$trendStart->toDateString(), $trendEnd->toDateString()])
             ->toBase()
-            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM(amount) as total'))
+            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM('.Sale::netAmountSql().') as total'))
             ->groupBy(DB::raw('DATE(sale_date)'))
             ->pluck('total', 'd');
 
@@ -884,7 +884,7 @@ class DashboardController extends Controller
                 'teams_count' => $company ? Team::where('company_id', $company->id)->count() : 0,
                 'users_count' => $company ? User::where('company_id', $company->id)->accountActive()->count() : 0,
                 'sales_count' => $company ? self::approved()->where('company_id', $company->id)->count() : 0,
-                'revenue' => $company ? self::approved()->where('company_id', $company->id)->where('status', 'completed')->sum('amount') : 0,
+                'revenue' => $company ? Sale::sumNet(Sale::query()->towardRevenue()->where('company_id', $company->id)) : 0,
             ],
             'teamDashboardCards' => collect(),
             'agentRevenueTrendLabels' => [],
@@ -1037,7 +1037,7 @@ class DashboardController extends Controller
             'teams_count' => Team::where('company_id', $company->id)->count(),
             'users_count' => User::where('company_id', $company->id)->accountActive()->count(),
             'sales_count' => self::approved()->where('company_id', $company->id)->count(),
-            'revenue' => self::approved()->where('company_id', $company->id)->where('status', 'completed')->sum('amount'),
+            'revenue' => Sale::sumNet(Sale::query()->towardRevenue()->where('company_id', $company->id)),
         ] : [];
 
         $recentSales = Sale::where('user_id', $user->id)
@@ -1049,12 +1049,12 @@ class DashboardController extends Controller
 
         $agentTrendStart = now()->subDays(13)->startOfDay();
         $agentTrendEnd = now()->endOfDay();
-        $agentDailyRows = self::approved()
+        $agentDailyRows = Sale::query()
+            ->towardRevenue()
             ->where('user_id', $user->id)
-            ->where('status', 'completed')
             ->whereBetween('sale_date', [$agentTrendStart->toDateString(), $agentTrendEnd->toDateString()])
             ->toBase()
-            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM(amount) as total'))
+            ->select(DB::raw('DATE(sale_date) as d'), DB::raw('SUM('.Sale::netAmountSql().') as total'))
             ->groupBy(DB::raw('DATE(sale_date)'))
             ->pluck('total', 'd');
 

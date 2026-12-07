@@ -81,10 +81,10 @@ class Client extends Model
         return $this->hasMany(Sale::class);
     }
 
-    /** Total amount across all sales for this client (excludes drafts). */
+    /** Total amount kept across sales for this client (excludes drafts; nets refunds/chargebacks). */
     public function totalSaleAmount(): float
     {
-        return (float) $this->sales()->where('is_draft', false)->sum('amount');
+        return Sale::sumNet($this->sales()->getQuery()->where('is_draft', false));
     }
 
     /** Total amount received across all sales for this client. */

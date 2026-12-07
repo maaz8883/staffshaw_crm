@@ -55,21 +55,20 @@ class CrmOverview
         $month = now()->month;
         $year = now()->year;
         \App\Support\TargetCarryForward::ensureMonth($month, $year);
-        $monthRevenue = (float) Sale::query()
-            ->where('approval_status', Sale::APPROVAL_APPROVED)
-            ->where('status', 'completed')
-            ->whereMonth('sale_date', $month)
-            ->whereYear('sale_date', $year)
-            ->sum('amount');
+        $monthRevenue = Sale::sumNet(
+            Sale::query()
+                ->towardRevenue()
+                ->whereMonth('sale_date', $month)
+                ->whereYear('sale_date', $year)
+        );
         $monthTarget = (float) TeamTarget::query()->where('month', $month)->where('year', $year)->sum('target_amount');
 
         $trendStart = now()->subMonths(5)->startOfMonth();
         $trendRows = Sale::query()
-            ->where('approval_status', Sale::APPROVAL_APPROVED)
-            ->where('status', 'completed')
+            ->towardRevenue()
             ->where('sale_date', '>=', $trendStart->toDateString())
             ->toBase()
-            ->select(DB::raw('YEAR(sale_date) as y'), DB::raw('MONTH(sale_date) as m'), DB::raw('SUM(amount) as total'))
+            ->select(DB::raw('YEAR(sale_date) as y'), DB::raw('MONTH(sale_date) as m'), DB::raw('SUM('.Sale::netAmountSql().') as total'))
             ->groupBy(DB::raw('YEAR(sale_date)'), DB::raw('MONTH(sale_date)'))
             ->get()
             ->keyBy(fn ($row) => $row->y . '-' . $row->m);
@@ -96,13 +95,13 @@ class CrmOverview
                 ->where('month', $month)
                 ->where('year', $year)
                 ->value('target_amount');
-            $achieved = (float) Sale::query()
-                ->where('team_id', $team->id)
-                ->where('approval_status', Sale::APPROVAL_APPROVED)
-                ->where('status', 'completed')
-                ->whereMonth('sale_date', $month)
-                ->whereYear('sale_date', $year)
-                ->sum('amount');
+            $achieved = Sale::sumNet(
+                Sale::query()
+                    ->towardRevenue()
+                    ->where('team_id', $team->id)
+                    ->whereMonth('sale_date', $month)
+                    ->whereYear('sale_date', $year)
+            );
             $teamCards[] = [
                 'name' => $team->name,
                 'lead' => $team->headNames() ?: null,
