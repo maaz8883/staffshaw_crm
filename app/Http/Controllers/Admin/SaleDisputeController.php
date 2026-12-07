@@ -26,75 +26,85 @@ class SaleDisputeController extends Controller
     {
         $this->authorizeView();
 
-        $type = $request->get('type', '');
+        $type = trim((string) $request->input('type', ''));
         $month = $request->filled('month') ? (int) $request->month : null;
-        $year = $request->filled('year') ? (int) $request->year : (int) now()->year;
+        // Empty year = all years (default current year was hiding older refunds).
+        $year = $request->filled('year') ? (int) $request->year : null;
 
         $query = $this->scopedSales()
             ->with(['user', 'brand', 'team', 'refundedBy', 'chargebackBy'])
             ->where(function (Builder $q) {
-                $q->where('is_refunded', true)->orWhere('is_chargeback', true);
+                $q->where('is_refunded', true)
+                    ->orWhere('is_chargeback', true)
+                    ->orWhere('status', Sale::STATUS_REFUNDED)
+                    ->orWhere('status', Sale::STATUS_CHARGEBACK);
             });
 
         if ($type === 'refund') {
-            $query->where('is_refunded', true);
+            $query->where(function (Builder $q) {
+                $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
+            });
         } elseif ($type === 'chargeback') {
-            $query->where('is_chargeback', true);
+            $query->where(function (Builder $q) {
+                $q->where('is_chargeback', true)->orWhere('status', Sale::STATUS_CHARGEBACK);
+            });
         }
 
-        // Filter by when the refund/chargeback happened (not sale_date).
-        if ($year) {
-            $query->where(function (Builder $q) use ($year, $month, $type) {
-                if ($type === 'refund') {
-                    $q->whereYear('refunded_at', $year);
-                    if ($month) {
-                        $q->whereMonth('refunded_at', $month);
-                    }
-                } elseif ($type === 'chargeback') {
-                    $q->whereYear('chargeback_at', $year);
-                    if ($month) {
-                        $q->whereMonth('chargeback_at', $month);
-                    }
-                } else {
-                    $q->where(function (Builder $inner) use ($year, $month) {
-                        $inner->where(function (Builder $r) use ($year, $month) {
-                            $r->where('is_refunded', true)->whereYear('refunded_at', $year);
-                            if ($month) {
-                                $r->whereMonth('refunded_at', $month);
-                            }
-                        })->orWhere(function (Builder $c) use ($year, $month) {
-                            $c->where('is_chargeback', true)->whereYear('chargeback_at', $year);
-                            if ($month) {
-                                $c->whereMonth('chargeback_at', $month);
-                            }
-                        });
-                    });
+        // Same idea as Sales: Year/Month match sale_date OR refund/chargeback event date.
+        // (Old code used only refunded_at — imported refunds often had event year = import year.)
+        if ($year || $month) {
+            $applyPeriod = function (Builder $b, string $col) use ($year, $month): void {
+                $b->whereNotNull($col);
+                if ($year) {
+                    $b->whereYear($col, $year);
                 }
+                if ($month) {
+                    $b->whereMonth($col, $month);
+                }
+            };
+
+            $query->where(function (Builder $q) use ($year, $month, $applyPeriod) {
+                $q->where(function (Builder $d) use ($year, $month) {
+                    if ($year) {
+                        $d->whereYear('sale_date', $year);
+                    }
+                    if ($month) {
+                        $d->whereMonth('sale_date', $month);
+                    }
+                })->orWhere(function (Builder $d) use ($applyPeriod) {
+                    $applyPeriod($d, 'refunded_at');
+                })->orWhere(function (Builder $d) use ($applyPeriod) {
+                    $applyPeriod($d, 'chargeback_at');
+                });
             });
         }
 
         $rows = $query
-            ->orderByRaw('COALESCE(chargeback_at, refunded_at, updated_at) DESC')
+            ->orderByRaw('COALESCE(chargeback_at, refunded_at, sale_date, updated_at) DESC')
             ->paginate(25)
             ->withQueryString();
 
         // One visual row per refund / chargeback (a sale can have both).
+        $showRefund = $type === '' || $type === 'refund';
+        $showChargeback = $type === '' || $type === 'chargeback';
         $entries = collect();
         foreach ($rows as $sale) {
-            if ($sale->is_refunded && ($type === '' || $type === 'refund')) {
+            $isRefund = $sale->is_refunded || $sale->status === Sale::STATUS_REFUNDED;
+            $isChargeback = $sale->is_chargeback || $sale->status === Sale::STATUS_CHARGEBACK;
+            if ($isRefund && $showRefund) {
                 $entries->push([
                     'sale' => $sale,
                     'type' => 'refund',
-                    'event_at' => $sale->refunded_at,
+                    'event_at' => $sale->refunded_at ?? $sale->sale_date,
                     'amount' => (float) ($sale->refunded_amount ?? $sale->amount),
                     'by' => $sale->refundedBy,
                 ]);
             }
-            if ($sale->is_chargeback && ($type === '' || $type === 'chargeback')) {
+            if ($isChargeback && $showChargeback) {
                 $entries->push([
                     'sale' => $sale,
                     'type' => 'chargeback',
-                    'event_at' => $sale->chargeback_at,
+                    'event_at' => $sale->chargeback_at ?? $sale->sale_date,
                     'amount' => (float) ($sale->chargeback_amount ?? $sale->amount),
                     'by' => $sale->chargebackBy,
                 ]);

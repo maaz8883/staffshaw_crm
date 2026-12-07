@@ -27,6 +27,7 @@
         <div>
             <label class="form-label small text-muted mb-0">Year</label>
             <select name="year" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+                <option value="">All years</option>
                 @foreach(range((int) now()->year + 1, 2020, -1) as $y)
                     <option value="{{ $y }}" @selected((int) ($filters['year'] ?? 0) === $y)>{{ $y }}</option>
                 @endforeach
