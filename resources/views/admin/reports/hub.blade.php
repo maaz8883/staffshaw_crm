@@ -67,6 +67,7 @@
 
 @php
     $salesCards = [
+        ['route' => 'admin.reports.year', 'icon' => 'calendar3', 'title' => 'Year', 'desc' => 'Full year · all 12 months · charts'],
         ['route' => 'admin.reports.sales', 'icon' => 'cash-stack', 'title' => 'Sales', 'desc' => 'Net revenue, refunds, front / upsell'],
         ['route' => 'admin.reports.team', 'icon' => 'people', 'title' => 'Team', 'desc' => 'Net revenue by team'],
         ['route' => 'admin.reports.user', 'icon' => 'person-badge', 'title' => 'Agents', 'desc' => 'Agent leaderboard'],

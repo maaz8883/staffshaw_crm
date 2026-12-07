@@ -219,6 +219,7 @@ Route::prefix('admin')->group(function () {
         // ── Reports: Admin/Manager (all) + Team Lead (own team scoped). Agents blocked in controller.
         Route::middleware('role:Admin,Manager,Agent')->group(function () {
             Route::get('reports',          [ReportController::class, 'index'])->name('admin.reports.index');
+            Route::get('reports/year',     [ReportController::class, 'year'])->name('admin.reports.year');
             Route::get('reports/company',  [ReportController::class, 'company'])->name('admin.reports.company');
             Route::get('reports/team',     [ReportController::class, 'team'])->name('admin.reports.team');
             Route::get('reports/sales',    [ReportController::class, 'sales'])->name('admin.reports.sales');

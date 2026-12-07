@@ -10,6 +10,7 @@
         $items[] = ['route' => 'admin.reports.company', 'label' => 'Company', 'icon' => 'buildings'];
     }
     $items = array_merge($items, [
+        ['route' => 'admin.reports.year', 'label' => 'Year', 'icon' => 'calendar3'],
         ['route' => 'admin.reports.team', 'label' => 'Team', 'icon' => 'people'],
         ['route' => 'admin.reports.sales', 'label' => 'Sales', 'icon' => 'cash-stack'],
         ['route' => 'admin.reports.user', 'label' => 'Agents', 'icon' => 'person-badge'],

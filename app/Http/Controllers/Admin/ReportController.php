@@ -797,4 +797,149 @@ class ReportController extends Controller
             'showAgent' => false,
         ]));
     }
+
+    /** Full-year professional report: month-by-month KPIs + charts. */
+    public function year(Request $request): View
+    {
+        $this->authorizeReportsAccess();
+
+        $year = (int) ($request->input('year') ?: now()->year);
+        $year = max(2020, min((int) now()->year + 1, $year));
+
+        $salesQ = $this->salesBaseQuery();
+        $this->applySaleFilters($salesQ, $request);
+
+        $netSql = Sale::netAmountSql('sales');
+        $toward = (clone $salesQ)->towardRevenue()->whereYear('sale_date', $year);
+
+        $monthlySales = (clone $toward)
+            ->toBase()
+            ->select([
+                DB::raw('MONTH(sale_date) as m'),
+                DB::raw('COUNT(*) as sales_count'),
+                DB::raw('SUM(amount) as gross'),
+                DB::raw("SUM({$netSql}) as net"),
+                DB::raw('SUM(received_amount) as received'),
+                DB::raw("SUM(CASE WHEN sale_type = '".Sale::TYPE_FRONT."' THEN {$netSql} ELSE 0 END) as front_net"),
+                DB::raw("SUM(CASE WHEN sale_type = '".Sale::TYPE_UPSELL."' THEN {$netSql} ELSE 0 END) as upsell_net"),
+            ])
+            ->groupBy(DB::raw('MONTH(sale_date)'))
+            ->get()
+            ->keyBy('m');
+
+        $monthlyRefunds = (clone $salesQ)
+            ->where(function ($q) {
+                $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
+            })
+            ->whereYear('refunded_at', $year)
+            ->toBase()
+            ->select([
+                DB::raw('MONTH(refunded_at) as m'),
+                DB::raw('COUNT(*) as refund_count'),
+                DB::raw('SUM(COALESCE(refunded_amount, amount)) as refund_total'),
+            ])
+            ->groupBy(DB::raw('MONTH(refunded_at)'))
+            ->get()
+            ->keyBy('m');
+
+        $monthlyChargebacks = (clone $salesQ)
+            ->where(function ($q) {
+                $q->where('is_chargeback', true)->orWhere('status', Sale::STATUS_CHARGEBACK);
+            })
+            ->whereYear('chargeback_at', $year)
+            ->toBase()
+            ->select([
+                DB::raw('MONTH(chargeback_at) as m'),
+                DB::raw('COUNT(*) as chargeback_count'),
+                DB::raw('SUM(COALESCE(chargeback_amount, amount)) as chargeback_total'),
+            ])
+            ->groupBy(DB::raw('MONTH(chargeback_at)'))
+            ->get()
+            ->keyBy('m');
+
+        $months = collect();
+        $chartLabels = [];
+        $chartNet = [];
+        $chartFront = [];
+        $chartUpsell = [];
+        $chartRefunds = [];
+        $chartChargebacks = [];
+
+        for ($m = 1; $m <= 12; $m++) {
+            $s = $monthlySales->get($m);
+            $r = $monthlyRefunds->get($m);
+            $c = $monthlyChargebacks->get($m);
+            $label = Carbon::create($year, $m, 1)->format('M');
+
+            $row = [
+                'month' => $m,
+                'label' => $label,
+                'full_label' => Carbon::create($year, $m, 1)->format('F'),
+                'sales_count' => $s ? (int) $s->sales_count : 0,
+                'gross' => $s ? round((float) $s->gross, 2) : 0.0,
+                'net' => $s ? round((float) $s->net, 2) : 0.0,
+                'received' => $s ? round((float) $s->received, 2) : 0.0,
+                'front' => $s ? round((float) $s->front_net, 2) : 0.0,
+                'upsell' => $s ? round((float) $s->upsell_net, 2) : 0.0,
+                'refunds' => $r ? round((float) $r->refund_total, 2) : 0.0,
+                'refund_count' => $r ? (int) $r->refund_count : 0,
+                'chargebacks' => $c ? round((float) $c->chargeback_total, 2) : 0.0,
+                'chargeback_count' => $c ? (int) $c->chargeback_count : 0,
+            ];
+            $months->push($row);
+
+            $chartLabels[] = $label;
+            $chartNet[] = $row['net'];
+            $chartFront[] = $row['front'];
+            $chartUpsell[] = $row['upsell'];
+            $chartRefunds[] = $row['refunds'];
+            $chartChargebacks[] = $row['chargebacks'];
+        }
+
+        $pendingCount = (clone $salesQ)
+            ->where('approval_status', Sale::APPROVAL_PENDING)
+            ->where('is_draft', false)
+            ->whereYear('sale_date', $year)
+            ->count();
+
+        $bestMonth = $months->sortByDesc('net')->first();
+        $worstMonth = $months->filter(fn ($r) => $r['sales_count'] > 0)->sortBy('net')->first()
+            ?? $months->sortBy('net')->first();
+
+        $totals = [
+            'sales_count' => (int) $months->sum('sales_count'),
+            'gross' => round((float) $months->sum('gross'), 2),
+            'net' => round((float) $months->sum('net'), 2),
+            'received' => round((float) $months->sum('received'), 2),
+            'front' => round((float) $months->sum('front'), 2),
+            'upsell' => round((float) $months->sum('upsell'), 2),
+            'refunds' => round((float) $months->sum('refunds'), 2),
+            'refund_count' => (int) $months->sum('refund_count'),
+            'chargebacks' => round((float) $months->sum('chargebacks'), 2),
+            'chargeback_count' => (int) $months->sum('chargeback_count'),
+            'pending_count' => $pendingCount,
+        ];
+
+        return view('admin.reports.year', [
+            'year' => $year,
+            'months' => $months,
+            'totals' => $totals,
+            'bestMonth' => $bestMonth,
+            'worstMonth' => $worstMonth,
+            'chartLabels' => $chartLabels,
+            'chartNet' => $chartNet,
+            'chartFront' => $chartFront,
+            'chartUpsell' => $chartUpsell,
+            'chartRefunds' => $chartRefunds,
+            'chartChargebacks' => $chartChargebacks,
+            'teams' => $this->isTeamHead() && ! $this->canViewOrgReports()
+                ? Team::query()->whereIn('id', $this->headedTeamIds())->orderBy('name')->get()
+                : AuthScope::teamsForDropdown(),
+            'companies' => $this->canViewOrgReports() ? Company::query()->orderBy('name')->get() : collect(),
+            'filters' => $request->only(['year', 'company_id', 'team_id']),
+            'canViewOrgReports' => $this->canViewOrgReports(),
+            'singleCompany' => CompanyContext::single(),
+            'isAgent' => $this->isAgent(),
+        ]);
+    }
 }
