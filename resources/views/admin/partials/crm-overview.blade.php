@@ -83,7 +83,7 @@
     </div>
     <div class="col-6 col-xl-3">
         <div class="kpi kpi-invoice">
-            <div class="kpi-label">Invoices with balance</div>
+            <div class="kpi-label">Sales with balance</div>
             <div class="kpi-value">{{ $crmOverview['open_invoices'] }}<span style="font-size:14px;color:#94a3b8;font-weight:600"> / {{ $crmOverview['invoice_total'] }}</span></div>
             <div class="kpi-sub">Outstanding ${{ number_format($crmOverview['outstanding'], 0) }}</div>
         </div>
@@ -116,7 +116,8 @@
     <div class="col-lg-5">
         <div class="card h-100">
             <div class="card-body">
-                <div class="dash-card-title mb-2">Invoices</div>
+                <div class="dash-card-title mb-2">Sale payments</div>
+                <div class="text-muted small mb-2">Paid · Open · Overdue (balance &gt; 30 days)</div>
                 <div class="dash-chart"><canvas id="bossInvoiceChart"></canvas></div>
             </div>
         </div>

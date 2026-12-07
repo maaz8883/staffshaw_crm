@@ -28,25 +28,38 @@ class CrmOverview
             ];
         }
 
-        // Standalone AR uses sale_balance as open amount. Sale-linked invoices are receipts
-        // (sale_balance is a sale snapshot at issue) — count them as paid, never as open AR.
-        $issuedStandalone = Invoice::query()
-            ->where('status', Invoice::STATUS_ISSUED)
-            ->whereNull('sale_id');
-        $issuedSaleLinked = Invoice::query()
-            ->where('status', Invoice::STATUS_ISSUED)
-            ->whereNotNull('sale_id');
+        // Most "invoices" here are sale receipts. Track collections on sales (Amount − Received).
+        // Standalone AR is rare — fold overdue AR into the Overdue slice only.
+        $collectable = Sale::query()
+            ->where('approval_status', Sale::APPROVAL_APPROVED)
+            ->where('is_draft', false)
+            ->where('is_refunded', false)
+            ->where('is_chargeback', false)
+            ->where('status', 'completed');
 
-        $openInvoices = (clone $issuedStandalone)->where('sale_balance', '>', 0)->count();
-        $invoiceTotal = Invoice::query()->where('status', '!=', Invoice::STATUS_VOID)->count();
-        $outstanding = (float) (clone $issuedStandalone)->where('sale_balance', '>', 0)->sum('sale_balance');
-        $paidInvoices = (clone $issuedStandalone)->where('sale_balance', '<=', 0)->count()
-            + (clone $issuedSaleLinked)->count();
-        $overdueInvoices = (clone $issuedStandalone)
-            ->where('sale_balance', '>', 0)
-            ->whereDate('due_date', '<', today())
-            ->count();
-        $openNotOverdue = max(0, $openInvoices - $overdueInvoices);
+        $salesTotal = (clone $collectable)->count();
+        $paidSales = (clone $collectable)->whereColumn('received_amount', '>=', 'amount')->count();
+        $withBalance = (clone $collectable)->whereColumn('received_amount', '<', 'amount');
+        $balanceCount = (clone $withBalance)->count();
+        $saleOutstanding = (float) (clone $withBalance)->sum(DB::raw('amount - received_amount'));
+
+        // Open balance older than 30 days → Overdue (sales have no invoice due date).
+        $overdueCutoff = now()->subDays(30)->toDateString();
+        $overdueSales = (clone $withBalance)->whereDate('sale_date', '<', $overdueCutoff)->count();
+        $openSales = max(0, $balanceCount - $overdueSales);
+
+        $arOpen = Invoice::query()
+            ->where('status', Invoice::STATUS_ISSUED)
+            ->whereNull('sale_id')
+            ->where('sale_balance', '>', 0);
+        $arOutstanding = (float) (clone $arOpen)->sum('sale_balance');
+        $arOverdue = (clone $arOpen)->whereDate('due_date', '<', today())->count();
+        $arOpenNotOverdue = max(0, (clone $arOpen)->count() - $arOverdue);
+
+        $paidCount = $paidSales;
+        $openCount = $openSales + $arOpenNotOverdue;
+        $overdueCount = $overdueSales + $arOverdue;
+        $outstanding = round($saleOutstanding + $arOutstanding, 2);
 
         $leadTotal = Lead::query()->count();
         $converted = Lead::query()->where('status', 'customer')->count();
@@ -117,8 +130,9 @@ class CrmOverview
         return [
             'ready' => true,
             'limited' => false,
-            'open_invoices' => $openInvoices,
-            'invoice_total' => $invoiceTotal,
+            // KPI: sales still owing money (AR rare — included only in $ outstanding).
+            'open_invoices' => $balanceCount,
+            'invoice_total' => $salesTotal,
             'outstanding' => $outstanding,
             'converted' => $converted,
             'lead_total' => $leadTotal,
@@ -132,7 +146,7 @@ class CrmOverview
             'lead_counts' => $leadCounts,
             'invoice_chart' => [
                 'labels' => ['Paid', 'Open', 'Overdue'],
-                'values' => [$paidInvoices, $openNotOverdue, $overdueInvoices],
+                'values' => [$paidCount, $openCount, $overdueCount],
             ],
             'team_cards' => array_slice($teamCards, 0, 6),
             'recent_sales' => $recentSales,
