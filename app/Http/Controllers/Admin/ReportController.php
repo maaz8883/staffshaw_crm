@@ -488,68 +488,117 @@ class ReportController extends Controller
         $salesInPeriod = $ctx['salesInPeriod'];
         $approvedCompleted = $ctx['approvedCompleted'];
 
-        $merchantExpr = "COALESCE(NULLIF(TRIM(merchant), ''), '— Unassigned —')";
+        // Group by raw merchant column (ONLY_FULL_GROUP_BY safe). Label empty in PHP.
+        $labelMerchant = static function (?string $merchant): string {
+            $name = trim((string) $merchant);
 
-        // select() replaces sales.* from salesBaseQuery — selectRaw alone would keep it and break ONLY_FULL_GROUP_BY.
+            return $name !== '' ? $name : '— Unassigned —';
+        };
+
         $base = (clone $approvedCompleted)
             ->toBase()
             ->select([
-                DB::raw("{$merchantExpr} as merchant_name"),
+                'merchant',
                 DB::raw('COUNT(*) as transactions'),
                 DB::raw('SUM(amount) as gross_total'),
             ])
-            ->groupBy(DB::raw($merchantExpr))
+            ->groupBy('merchant')
             ->orderByDesc('gross_total')
             ->get();
 
-        $refundAgg = (clone $salesInPeriod)
+        $refundRows = (clone $salesInPeriod)
             ->where(function ($q) {
                 $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
             })
             ->toBase()
             ->select([
-                DB::raw("{$merchantExpr} as merchant_name"),
+                'merchant',
                 DB::raw('COUNT(*) as refund_count'),
                 DB::raw('SUM(COALESCE(refunded_amount, amount)) as refunded_total'),
             ])
-            ->groupBy(DB::raw($merchantExpr))
-            ->get()
-            ->keyBy('merchant_name');
+            ->groupBy('merchant')
+            ->get();
 
-        $chargebackAgg = (clone $salesInPeriod)
+        $chargebackRows = (clone $salesInPeriod)
             ->where(function ($q) {
                 $q->where('is_chargeback', true)->orWhere('status', Sale::STATUS_CHARGEBACK);
             })
             ->toBase()
             ->select([
-                DB::raw("{$merchantExpr} as merchant_name"),
+                'merchant',
                 DB::raw('COUNT(*) as chargeback_count'),
                 DB::raw('SUM(COALESCE(chargeback_amount, amount)) as chargeback_total'),
             ])
-            ->groupBy(DB::raw($merchantExpr))
-            ->get()
-            ->keyBy('merchant_name');
+            ->groupBy('merchant')
+            ->get();
 
-        $merchantRows = $base->map(function ($row) use ($refundAgg, $chargebackAgg) {
-            $refund = $refundAgg->get($row->merchant_name);
-            $chargeback = $chargebackAgg->get($row->merchant_name);
-            $refunded = $refund ? (float) $refund->refunded_total : 0.0;
-            $refundCount = $refund ? (int) $refund->refund_count : 0;
-            $chargebackTotal = $chargeback ? (float) $chargeback->chargeback_total : 0.0;
-            $chargebackCount = $chargeback ? (int) $chargeback->chargeback_count : 0;
-            $gross = (float) $row->gross_total;
+        // Merge null / blank / whitespace-only merchant keys into one "Unassigned" row.
+        $merged = [];
+        foreach ($base as $row) {
+            $name = $labelMerchant($row->merchant ?? null);
+            if (! isset($merged[$name])) {
+                $merged[$name] = [
+                    'merchant' => $name,
+                    'transactions' => 0,
+                    'gross_total' => 0.0,
+                    'refunded' => 0.0,
+                    'refund_count' => 0,
+                    'chargeback' => 0.0,
+                    'chargeback_count' => 0,
+                ];
+            }
+            $merged[$name]['transactions'] += (int) $row->transactions;
+            $merged[$name]['gross_total'] += (float) $row->gross_total;
+        }
+        foreach ($refundRows as $row) {
+            $name = $labelMerchant($row->merchant ?? null);
+            if (! isset($merged[$name])) {
+                $merged[$name] = [
+                    'merchant' => $name,
+                    'transactions' => 0,
+                    'gross_total' => 0.0,
+                    'refunded' => 0.0,
+                    'refund_count' => 0,
+                    'chargeback' => 0.0,
+                    'chargeback_count' => 0,
+                ];
+            }
+            $merged[$name]['refunded'] += (float) $row->refunded_total;
+            $merged[$name]['refund_count'] += (int) $row->refund_count;
+        }
+        foreach ($chargebackRows as $row) {
+            $name = $labelMerchant($row->merchant ?? null);
+            if (! isset($merged[$name])) {
+                $merged[$name] = [
+                    'merchant' => $name,
+                    'transactions' => 0,
+                    'gross_total' => 0.0,
+                    'refunded' => 0.0,
+                    'refund_count' => 0,
+                    'chargeback' => 0.0,
+                    'chargeback_count' => 0,
+                ];
+            }
+            $merged[$name]['chargeback'] += (float) $row->chargeback_total;
+            $merged[$name]['chargeback_count'] += (int) $row->chargeback_count;
+        }
+
+        $merchantRows = collect($merged)->map(function (array $row) {
+            $gross = round($row['gross_total'], 2);
+            $refunded = round($row['refunded'], 2);
+            $chargeback = round($row['chargeback'], 2);
 
             return [
-                'merchant' => $row->merchant_name,
-                'transactions' => (int) $row->transactions,
+                'merchant' => $row['merchant'],
+                'transactions' => $row['transactions'],
                 'gross_total' => $gross,
                 'refunded' => $refunded,
-                'refund_count' => $refundCount,
-                'chargeback' => $chargebackTotal,
-                'chargeback_count' => $chargebackCount,
-                'net_total' => round($gross - $refunded - $chargebackTotal, 2),
+                'refund_count' => $row['refund_count'],
+                'chargeback' => $chargeback,
+                'chargeback_count' => $row['chargeback_count'],
+                'net_total' => round($gross - $refunded - $chargeback, 2),
             ];
-        })->values();
+        })->sortByDesc('gross_total')->values();
 
         return view('admin.reports.merchants', array_merge($ctx, [
             'merchantRows' => $merchantRows,
