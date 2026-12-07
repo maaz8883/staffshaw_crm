@@ -11,17 +11,17 @@
     </a>
 </div>
 
-<div class="row g-3">
-    <div class="col-lg-7">
+<div class="row justify-content-center">
+    <div class="col-xl-8 col-lg-10">
         <div class="card border-0 shadow-sm">
             <div class="card-header bg-transparent fw-semibold">Record refund or chargeback on an existing sale</div>
             <div class="card-body">
                 <form method="POST" action="{{ route('admin.disputes.store') }}" id="dispute-form">
                     @csrf
 
-                    <div class="mb-3">
-                        <label class="form-label">Type <span class="text-danger">*</span></label>
-                        <div class="d-flex gap-3">
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Type <span class="text-danger">*</span></label>
+                        <div class="d-flex flex-wrap gap-4">
                             <div class="form-check">
                                 <input class="form-check-input" type="radio" name="type" id="type-refund" value="refund"
                                     {{ old('type', 'refund') === 'refund' ? 'checked' : '' }}>
@@ -33,57 +33,61 @@
                                 <label class="form-check-label" for="type-chargeback">Chargeback / Dispute</label>
                             </div>
                         </div>
-                        @error('type')<div class="text-danger small">{{ $message }}</div>@enderror
+                        @error('type')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                     </div>
 
-                    <div class="border rounded p-3 mb-3 bg-light">
-                        <div class="fw-semibold mb-2">Find sale</div>
-                        <div class="row g-2 mb-2">
-                            <div class="col-md-4">
-                                <label class="form-label small text-muted mb-0">Search</label>
-                                <input type="text" id="sale-q" class="form-control form-control-sm"
-                                    placeholder="Client, title, email, #id">
+                    <div class="border rounded-3 p-3 mb-4">
+                        <div class="fw-semibold mb-3">Find sale</div>
+
+                        <div class="row g-3 align-items-end mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label small text-muted mb-1" for="sale-q">Search</label>
+                                <input type="text" id="sale-q" class="form-control"
+                                    placeholder="Client, title, email, or sale #">
                             </div>
-                            <div class="col-md-3">
-                                <label class="form-label small text-muted mb-0">Brand</label>
-                                <select id="sale-brand" class="form-select form-select-sm">
+                            <div class="col-md-6">
+                                <label class="form-label small text-muted mb-1" for="sale-brand">Brand</label>
+                                <select id="sale-brand" class="form-select">
                                     <option value="">All brands</option>
                                     @foreach($brands as $brand)
                                         <option value="{{ $brand->id }}">{{ $brand->name }}</option>
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-md-2">
-                                <label class="form-label small text-muted mb-0">Sale month</label>
-                                <select id="sale-month" class="form-select form-select-sm">
-                                    <option value="">Any</option>
+                            <div class="col-sm-4 col-md-3">
+                                <label class="form-label small text-muted mb-1" for="sale-month">Sale month</label>
+                                <select id="sale-month" class="form-select">
+                                    <option value="">Any month</option>
                                     @foreach(range(1, 12) as $m)
-                                        <option value="{{ $m }}">{{ \Carbon\Carbon::create()->month($m)->format('M') }}</option>
+                                        <option value="{{ $m }}">{{ \Carbon\Carbon::create()->month($m)->format('F') }}</option>
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-md-2">
-                                <label class="form-label small text-muted mb-0">Sale year</label>
-                                <select id="sale-year" class="form-select form-select-sm">
-                                    <option value="">Any</option>
+                            <div class="col-sm-4 col-md-3">
+                                <label class="form-label small text-muted mb-1" for="sale-year">Sale year</label>
+                                <select id="sale-year" class="form-select">
+                                    <option value="">Any year</option>
                                     @foreach(range((int) now()->year, 2020, -1) as $y)
                                         <option value="{{ $y }}">{{ $y }}</option>
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-md-1 d-flex align-items-end">
-                                <button type="button" id="btn-search-sales" class="btn btn-sm btn-outline-primary w-100">Go</button>
+                            <div class="col-sm-4 col-md-3">
+                                <button type="button" id="btn-search-sales" class="btn btn-outline-primary w-100">
+                                    <i class="bi bi-search"></i> Search
+                                </button>
                             </div>
                         </div>
-                        <label class="form-label">Sale <span class="text-danger">*</span></label>
+
+                        <label class="form-label" for="sale_id">Sale <span class="text-danger">*</span></label>
                         <select name="sale_id" id="sale_id" class="form-select @error('sale_id') is-invalid @enderror" required>
                             <option value="">Search above, then pick a sale…</option>
                         </select>
                         @error('sale_id')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-                        <div id="sale-preview" class="small text-muted mt-2 d-none"></div>
+                        <div id="sale-preview" class="alert alert-light border mt-3 mb-0 py-2 small d-none"></div>
                     </div>
 
-                    <div class="row g-3">
+                    <div class="row g-3 mb-2">
                         <div class="col-md-6">
                             <label for="amount" class="form-label">Amount ($) <span class="text-danger">*</span></label>
                             <input type="number" name="amount" id="amount" class="form-control @error('amount') is-invalid @enderror"
@@ -96,30 +100,22 @@
                             <input type="date" name="event_date" id="event_date" class="form-control @error('event_date') is-invalid @enderror"
                                 value="{{ old('event_date', now()->toDateString()) }}" required>
                             @error('event_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
-                            <div class="form-text">When it happened (e.g. August sheet date) — not the original sale date.</div>
+                            <div class="form-text">When it happened — not the original sale date.</div>
                         </div>
                     </div>
 
-                    <div class="mt-4 d-flex gap-2">
-                        <button type="submit" class="btn btn-primary">Save</button>
+                    <div class="mt-4 d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary px-4">Save</button>
                         <a href="{{ route('admin.disputes.index') }}" class="btn btn-outline-secondary">Cancel</a>
                     </div>
                 </form>
             </div>
         </div>
-    </div>
-    <div class="col-lg-5">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-transparent fw-semibold">How this works</div>
-            <div class="card-body small text-muted">
-                <ul class="mb-0 ps-3">
-                    <li>Pick the <strong>existing sale</strong> (Feb deal stays Feb).</li>
-                    <li>Set <strong>type</strong>: Refund or Chargeback.</li>
-                    <li>Enter <strong>amount</strong> and the <strong>date it happened</strong> (month of your master sheet).</li>
-                    <li>This marks that sale — it does not create a new sale.</li>
-                </ul>
-            </div>
-        </div>
+
+        <p class="text-muted small mt-3 mb-0">
+            Tip: pick the existing sale, then set type, amount, and the date the refund/dispute happened.
+            This marks that sale — it does not create a new one.
+        </p>
     </div>
 </div>
 @endsection
@@ -154,7 +150,7 @@ $(function () {
                 $sale.val(prev);
             }
             if (!(res.results || []).length) {
-                $sale.append($('<option disabled>').text('No matching sales'));
+                $sale.append($('<option disabled>').text('No matching sales — try different filters'));
             }
             updatePreview();
         });
@@ -164,14 +160,17 @@ $(function () {
         var row = resultsById[$sale.val()];
         var $preview = $('#sale-preview');
         if (!row) {
-            $preview.addClass('d-none').text('');
+            $preview.addClass('d-none').empty();
             $('#amount-hint').text('Select a sale to see max amount.');
             return;
         }
         $preview.removeClass('d-none').html(
-            '<strong>' + row.client + '</strong> — ' + row.title +
-            '<br>Sale $' + row.amount.toFixed(2) + ' · Received $' + row.received.toFixed(2) +
-            ' · ' + (row.brand || '—') + ' · Agent: ' + (row.agent || '—')
+            '<div><strong>' + row.client + '</strong> — ' + row.title + '</div>' +
+            '<div class="text-muted">Sale $' + row.amount.toFixed(2) +
+            ' · Received $' + row.received.toFixed(2) +
+            ' · ' + (row.brand || '—') +
+            ' · Agent: ' + (row.agent || '—') +
+            ' · ' + (row.sale_date || '') + '</div>'
         );
         $('#amount-hint').text('Max $' + row.amount.toFixed(2) + ' (sale total). Suggested: $' + (row.received > 0 ? row.received : row.amount).toFixed(2));
         if (!$('#amount').val()) {
@@ -189,9 +188,13 @@ $(function () {
     $('#sale-brand, #sale-month, #sale-year').on('change', loadSales);
     $('input[name="type"]').on('change', function () {
         $sale.val('');
+        $('#amount').val('');
         loadSales();
     });
-    $sale.on('change', updatePreview);
+    $sale.on('change', function () {
+        $('#amount').val('');
+        updatePreview();
+    });
 
     loadSales();
 });

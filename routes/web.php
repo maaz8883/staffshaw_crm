@@ -351,6 +351,9 @@ Route::prefix('admin')->group(function () {
             Route::get('disputes/create', [SaleDisputeController::class, 'create'])->name('admin.disputes.create');
             Route::get('disputes/search-sales', [SaleDisputeController::class, 'searchSales'])->name('admin.disputes.search-sales');
             Route::post('disputes', [SaleDisputeController::class, 'store'])->name('admin.disputes.store');
+            Route::get('disputes/{sale}/edit', [SaleDisputeController::class, 'edit'])->name('admin.disputes.edit')->whereNumber('sale');
+            Route::put('disputes/{sale}', [SaleDisputeController::class, 'update'])->name('admin.disputes.update')->whereNumber('sale');
+            Route::delete('disputes/{sale}', [SaleDisputeController::class, 'destroy'])->name('admin.disputes.destroy')->whereNumber('sale');
 
             Route::get('invoices/create', [InvoiceController::class, 'create'])->name('admin.invoices.create');
             Route::post('invoices', [InvoiceController::class, 'storeStandalone'])->name('admin.invoices.store-standalone');

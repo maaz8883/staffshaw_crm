@@ -56,32 +56,25 @@
                         <th>Sale date</th>
                         <th>Brand</th>
                         <th>By</th>
-                        <th class="text-end"></th>
+                        <th class="text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
-                @forelse($rows as $sale)
+                @forelse($entries as $entry)
                     @php
-                        $isCb = $sale->is_chargeback;
-                        $eventAt = $isCb ? $sale->chargeback_at : $sale->refunded_at;
-                        $amt = $isCb
-                            ? (float) ($sale->chargeback_amount ?? $sale->amount)
-                            : (float) ($sale->refunded_amount ?? $sale->amount);
-                        $by = $isCb ? $sale->chargebackBy : $sale->refundedBy;
+                        $sale = $entry['sale'];
+                        $type = $entry['type'];
                     @endphp
                     <tr>
                         <td>
-                            @if($sale->is_refunded && $sale->is_chargeback)
-                                <span class="badge bg-danger">Refund</span>
-                                <span class="badge bg-dark">Chargeback</span>
-                            @elseif($isCb)
+                            @if($type === 'chargeback')
                                 <span class="badge bg-dark">Chargeback</span>
                             @else
                                 <span class="badge bg-danger">Refund</span>
                             @endif
                         </td>
-                        <td>{{ $eventAt?->format('d M Y') ?? '—' }}</td>
-                        <td class="text-danger fw-semibold">${{ number_format($amt, 2) }}</td>
+                        <td>{{ $entry['event_at']?->format('d M Y') ?? '—' }}</td>
+                        <td class="text-danger fw-semibold">${{ number_format($entry['amount'], 2) }}</td>
                         <td>
                             <a href="{{ route('admin.sales.show', $sale) }}">#{{ $sale->id }}</a>
                             <div class="small text-muted">{{ \Illuminate\Support\Str::limit($sale->title, 40) }}</div>
@@ -89,9 +82,21 @@
                         <td>{{ $sale->client_name }}</td>
                         <td>{{ $sale->sale_date?->format('d M Y') }}</td>
                         <td>{{ $sale->brand?->name ?? '—' }}</td>
-                        <td>{{ $by?->name ?? '—' }}</td>
-                        <td class="text-end">
-                            <a href="{{ route('admin.sales.show', $sale) }}" class="btn btn-sm btn-outline-secondary">View sale</a>
+                        <td>{{ $entry['by']?->name ?? '—' }}</td>
+                        <td class="text-end text-nowrap">
+                            <a href="{{ route('admin.sales.show', $sale) }}" class="btn btn-sm btn-outline-secondary">View</a>
+                            @if($canAdd ?? false)
+                            <a href="{{ route('admin.disputes.edit', ['sale' => $sale, 'type' => $type]) }}"
+                               class="btn btn-sm btn-outline-warning">Edit</a>
+                            <form action="{{ route('admin.disputes.destroy', $sale) }}" method="POST" class="d-inline js-admin-delete-form"
+                                data-swal-title="Remove this {{ $type }}?"
+                                data-swal-text="Sale #{{ $sale->id }} will keep — only the {{ $type }} mark is removed.">
+                                @csrf
+                                @method('DELETE')
+                                <input type="hidden" name="type" value="{{ $type }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                            </form>
+                            @endif
                         </td>
                     </tr>
                 @empty

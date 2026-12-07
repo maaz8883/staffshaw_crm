@@ -78,8 +78,32 @@ class SaleDisputeController extends Controller
             ->paginate(25)
             ->withQueryString();
 
+        // One visual row per refund / chargeback (a sale can have both).
+        $entries = collect();
+        foreach ($rows as $sale) {
+            if ($sale->is_refunded && ($type === '' || $type === 'refund')) {
+                $entries->push([
+                    'sale' => $sale,
+                    'type' => 'refund',
+                    'event_at' => $sale->refunded_at,
+                    'amount' => (float) ($sale->refunded_amount ?? $sale->amount),
+                    'by' => $sale->refundedBy,
+                ]);
+            }
+            if ($sale->is_chargeback && ($type === '' || $type === 'chargeback')) {
+                $entries->push([
+                    'sale' => $sale,
+                    'type' => 'chargeback',
+                    'event_at' => $sale->chargeback_at,
+                    'amount' => (float) ($sale->chargeback_amount ?? $sale->amount),
+                    'by' => $sale->chargebackBy,
+                ]);
+            }
+        }
+
         return view('admin.disputes.index', [
             'rows' => $rows,
+            'entries' => $entries,
             'filters' => [
                 'type' => $type,
                 'month' => $month,
@@ -252,6 +276,165 @@ class SaleDisputeController extends Controller
         return redirect()
             ->route('admin.disputes.index', ['type' => 'chargeback'])
             ->with('success', 'Chargeback recorded on sale #'.$sale->id.'.');
+    }
+
+    public function edit(Request $request, Sale $sale): View
+    {
+        abort_unless($this->canAdd(), 403);
+        $sale = $this->scopedSales()->whereKey($sale->id)->firstOrFail();
+        abort_unless($this->canToggle($sale), 403);
+
+        $type = $this->resolveType($request, $sale);
+        if ($type === 'refund' && ! $sale->is_refunded) {
+            abort(404, 'This sale has no refund to edit.');
+        }
+        if ($type === 'chargeback' && ! $sale->is_chargeback) {
+            abort(404, 'This sale has no chargeback to edit.');
+        }
+
+        return view('admin.disputes.edit', [
+            'sale' => $sale->load(['brand', 'user']),
+            'type' => $type,
+            'amount' => $type === 'chargeback'
+                ? (float) ($sale->chargeback_amount ?? $sale->amount)
+                : (float) ($sale->refunded_amount ?? $sale->amount),
+            'eventDate' => $type === 'chargeback'
+                ? optional($sale->chargeback_at)->toDateString()
+                : optional($sale->refunded_at)->toDateString(),
+        ]);
+    }
+
+    public function update(Request $request, Sale $sale): RedirectResponse
+    {
+        abort_unless($this->canAdd(), 403);
+        $sale = $this->scopedSales()->whereKey($sale->id)->firstOrFail();
+        abort_unless($this->canToggle($sale), 403);
+
+        $validated = $request->validate([
+            'type' => ['required', 'in:refund,chargeback'],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'event_date' => ['required', 'date'],
+        ]);
+
+        $type = $validated['type'];
+        if ($type === 'refund' && ! $sale->is_refunded) {
+            return back()->withErrors(['type' => 'This sale has no refund to update.']);
+        }
+        if ($type === 'chargeback' && ! $sale->is_chargeback) {
+            return back()->withErrors(['type' => 'This sale has no chargeback to update.']);
+        }
+
+        $max = round((float) $sale->amount, 2);
+        $amount = round((float) $validated['amount'], 2);
+        if ($amount > $max) {
+            return back()->withInput()->withErrors([
+                'amount' => 'Amount cannot exceed the sale total ($'.number_format($max, 2).').',
+            ]);
+        }
+
+        $eventAt = Carbon::parse($validated['event_date'])->startOfDay();
+
+        if ($type === 'refund') {
+            $sale->update([
+                'refunded_amount' => $amount,
+                'refunded_at' => $eventAt,
+            ]);
+            ActivityLogger::log(
+                Auth::user(),
+                UserActivityLog::TYPE_SALE_REFUNDED,
+                "Updated refund on sale #{$sale->id}: \$".number_format($amount, 2).' on '.$eventAt->format('d M Y')
+            );
+        } else {
+            $sale->update([
+                'chargeback_amount' => $amount,
+                'chargeback_at' => $eventAt,
+            ]);
+            ActivityLogger::log(
+                Auth::user(),
+                UserActivityLog::TYPE_SALE_CHARGEBACK,
+                "Updated chargeback on sale #{$sale->id}: \$".number_format($amount, 2).' on '.$eventAt->format('d M Y')
+            );
+        }
+
+        return redirect()
+            ->route('admin.disputes.index', ['type' => $type])
+            ->with('success', ucfirst($type).' updated for sale #'.$sale->id.'.');
+    }
+
+    public function destroy(Request $request, Sale $sale): RedirectResponse
+    {
+        abort_unless($this->canAdd(), 403);
+        $sale = $this->scopedSales()->whereKey($sale->id)->firstOrFail();
+        abort_unless($this->canToggle($sale), 403);
+
+        $type = $this->resolveType($request, $sale);
+        if ($type === 'refund' && ! $sale->is_refunded) {
+            return back()->with('error', 'This sale has no refund to remove.');
+        }
+        if ($type === 'chargeback' && ! $sale->is_chargeback) {
+            return back()->with('error', 'This sale has no chargeback to remove.');
+        }
+
+        if ($type === 'refund') {
+            $restore = $sale->is_chargeback
+                ? Sale::STATUS_CHARGEBACK
+                : ($sale->status_before_refund ?? 'completed');
+            $wasAmount = (float) ($sale->refunded_amount ?? $sale->amount);
+            $sale->update([
+                'is_refunded' => false,
+                'refunded_at' => null,
+                'refunded_by' => null,
+                'refunded_amount' => null,
+                'status' => $restore,
+                'status_before_refund' => null,
+            ]);
+            ActivityLogger::log(
+                Auth::user(),
+                UserActivityLog::TYPE_SALE_REFUND_REVERTED,
+                "Removed refund from sale #{$sale->id} (\$".number_format($wasAmount, 2).')'
+            );
+        } else {
+            $restore = $sale->is_refunded
+                ? Sale::STATUS_REFUNDED
+                : ($sale->status_before_chargeback ?? 'completed');
+            $wasAmount = (float) ($sale->chargeback_amount ?? $sale->amount);
+            $sale->update([
+                'is_chargeback' => false,
+                'chargeback_at' => null,
+                'chargeback_by' => null,
+                'chargeback_amount' => null,
+                'status' => $restore,
+                'status_before_chargeback' => null,
+            ]);
+            ActivityLogger::log(
+                Auth::user(),
+                UserActivityLog::TYPE_SALE_CHARGEBACK_REVERTED,
+                "Removed chargeback from sale #{$sale->id} (\$".number_format($wasAmount, 2).')'
+            );
+        }
+
+        return redirect()
+            ->route('admin.disputes.index', ['type' => $type])
+            ->with('success', ucfirst($type).' removed from sale #'.$sale->id.'.');
+    }
+
+    private function resolveType(Request $request, Sale $sale): string
+    {
+        $type = $request->get('type');
+        if (in_array($type, ['refund', 'chargeback'], true)) {
+            return $type;
+        }
+        if ($sale->is_refunded && ! $sale->is_chargeback) {
+            return 'refund';
+        }
+        if ($sale->is_chargeback && ! $sale->is_refunded) {
+            return 'chargeback';
+        }
+        if ($sale->is_refunded) {
+            return 'refund';
+        }
+
+        return 'chargeback';
     }
 
     private function authorizeView(): void
