@@ -52,4 +52,9 @@
         </div></div>
     </div>
 </div>
+
+<p class="text-muted small mb-0">
+    <strong>AR</strong> = standalone invoices (not linked to a sale).
+    <strong>Sale receipts</strong> = payment receipts created on approved sales.
+</p>
 @endsection
