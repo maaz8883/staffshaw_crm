@@ -87,14 +87,16 @@ class CompanyOsServiceApiTest extends TestCase
     {
         $team = Team::create(['name' => 'Alpha']);
 
-        // Counted: approved, not refunded, in November
+        // Booked is gross: every approved sale dated in November, refunded/chargeback ones included
+        // (refunds and chargebacks are reported separately).
         $this->sale(['amount' => 1000, 'received_amount' => 400, 'team_id' => $team->id]);
         $this->sale(['amount' => 500, 'received_amount' => 500, 'team_id' => $team->id, 'status' => 'pending']);
-        // Not counted in booked: awaiting approval, refunded, other month
+        // Not booked: awaiting approval, other month
         $this->sale(['amount' => 9999, 'approval_status' => Sale::APPROVAL_PENDING]);
-        $this->sale(['amount' => 300, 'is_refunded' => true, 'refunded_at' => '2026-11-10 12:00:00', 'status' => Sale::STATUS_REFUNDED]);
         $this->sale(['amount' => 700, 'sale_date' => '2026-10-20']);
-        // Chargeback: excluded from booked; counted at its chargeback amount
+        // Booked at full amount; fully refunded, so it adds 0 to revenue
+        $this->sale(['amount' => 300, 'is_refunded' => true, 'refunded_at' => '2026-11-10 12:00:00', 'status' => Sale::STATUS_REFUNDED]);
+        // Booked at full amount; revenue counts it net of the 150 chargeback (= 50)
         $this->sale(['amount' => 200, 'is_chargeback' => true, 'chargeback_at' => '2026-11-12 09:00:00', 'chargeback_amount' => 150, 'status' => Sale::STATUS_CHARGEBACK]);
 
         // Sale-linked receipt (counts as received) + standalone invoice with a partial payment (overdue)
@@ -110,9 +112,10 @@ class CompanyOsServiceApiTest extends TestCase
             ->assertOk()
             ->json('data');
 
-        $this->assertSame(1500.0, (float) $data['sales']['booked']);
-        $this->assertSame(2, $data['sales']['count']);
-        $this->assertSame(1000.0, (float) $data['sales']['completed_revenue']);
+        $this->assertSame(2000.0, (float) $data['sales']['booked']);
+        $this->assertSame(4, $data['sales']['count']);
+        // Completed 1000 + refunded 300 at net 0 + chargeback 200 at net 50; the pending 500 does not count.
+        $this->assertSame(1050.0, (float) $data['sales']['completed_revenue']);
         $this->assertSame(600.0, (float) $data['sales']['received']);
         $this->assertSame(300.0, (float) $data['sales']['refunds_total']);
         $this->assertSame(150.0, (float) $data['sales']['chargebacks_total']);
@@ -430,6 +433,72 @@ class CompanyOsServiceApiTest extends TestCase
         $this->getJson('/api/v1/service/leads/stats?from=2026-11-01&to=2026-11-02&tz=Mars/Base', $this->auth())->assertStatus(422);
     }
 
+    // ── lead assignment (CompanyOS sales team) ──────────────────────────────
+
+    public function test_sales_team_lists_agents_with_brands_load_and_results(): void
+    {
+        DB::table('roles')->insert([['id' => 1, 'name' => 'Agent'], ['id' => 2, 'name' => 'Finance']]);
+        DB::table('teams')->insert([['id' => 12, 'name' => 'Team Ahmad', 'parent_team_id' => null], ['id' => 13, 'name' => 'Ahmad B', 'parent_team_id' => 12]]);
+        DB::table('brands')->insert([['id' => 1, 'name' => 'orbit'], ['id' => 2, 'name' => 'zeta']]);
+        DB::table('brand_team')->insert([['brand_id' => 1, 'team_id' => 12], ['brand_id' => 2, 'team_id' => 13]]);
+        DB::table('users')->insert([
+            ['id' => 5, 'name' => 'Ali', 'email' => 'ali@x.test', 'role_id' => 1, 'team_id' => 12, 'sub_team_id' => 13, 'account_status' => 'active'],
+            ['id' => 6, 'name' => 'Banned', 'email' => 'b@x.test', 'role_id' => 1, 'team_id' => 12, 'sub_team_id' => null, 'account_status' => 'banned'],
+            ['id' => 7, 'name' => 'Fin', 'email' => 'f@x.test', 'role_id' => 2, 'team_id' => 12, 'sub_team_id' => null, 'account_status' => 'active'],
+        ]);
+        // "Today" in Pakistan is 2026-11-15 (test clock 10:00 UTC = 15:00 PKT).
+        Lead::create(['name' => 'Open hot', 'status' => 'contacted', 'assigned_to' => 5, 'ai_score' => 'hot', 'follow_up_at' => '2026-11-10']);
+        Lead::create(['name' => 'Won', 'status' => 'customer', 'assigned_to' => 5]);
+        $old = Lead::create(['name' => 'Old open', 'status' => 'follow_up', 'assigned_to' => 5]);
+        DB::table('leads')->where('id', $old->id)->update(['created_at' => '2026-11-14 12:00:00']);
+        $this->sale(['user_id' => 5, 'amount' => 900]);
+        $this->sale(['user_id' => 5, 'amount' => 100, 'is_refunded' => true]);
+
+        $this->getJson('/api/v1/service/sales-team')->assertStatus(401);
+        $res = $this->getJson('/api/v1/service/sales-team', $this->auth())->assertOk();
+
+        $res->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.today', '2026-11-15')
+            ->assertJsonPath('data.0.name', 'Ali')
+            ->assertJsonPath('data.0.role', 'Agent')
+            ->assertJsonPath('data.0.brand_ids', [1, 2])
+            ->assertJsonPath('data.0.load', ['open_leads' => 2, 'hot_open_leads' => 1, 'new_today' => 2, 'overdue_follow_ups' => 1])
+            ->assertJsonPath('data.0.performance.leads_assigned', 3)
+            ->assertJsonPath('data.0.performance.leads_won', 1)
+            ->assertJsonPath('data.0.performance.sales_count', 1);
+        $this->assertEquals(900, $res->json('data.0.performance.sales_amount'));
+    }
+
+    public function test_assign_gives_an_unassigned_lead_and_never_steals_one(): void
+    {
+        DB::table('users')->insert([
+            ['id' => 5, 'name' => 'Ali', 'email' => 'ali@x.test', 'account_status' => 'active'],
+            ['id' => 6, 'name' => 'Sara', 'email' => 'sara@x.test', 'account_status' => 'active'],
+            ['id' => 7, 'name' => 'Gone', 'email' => 'gone@x.test', 'account_status' => 'banned'],
+        ]);
+        $lead = Lead::create(['name' => 'New one', 'status' => 'new_lead']);
+        $action = ['X-Service-Key' => self::ACTION_KEY];
+        $url = "/api/v1/service/actions/leads/{$lead->id}/assign";
+
+        $this->postJson($url, ['user_id' => 5], $this->auth())->assertStatus(401);
+        $this->postJson($url, ['user_id' => 7], $action)->assertStatus(422)->assertJsonPath('error.code', 'USER_NOT_AVAILABLE');
+
+        $this->postJson($url, ['user_id' => 5, 'reason' => 'Strong PPC lead; Ali is senior, 12/40 open.'], $action)
+            ->assertOk()->assertJsonPath('data.duplicate', false)->assertJsonPath('data.lead.assigned_to.name', 'Ali');
+        $this->assertSame(5, (int) $lead->fresh()->assigned_to);
+        $this->assertStringContainsString('Why: Strong PPC lead', LeadActivity::where('lead_id', $lead->id)->value('body'));
+
+        $this->postJson($url, ['user_id' => 5], $action)->assertOk()->assertJsonPath('data.duplicate', true);
+        $this->postJson($url, ['user_id' => 6], $action)->assertStatus(409)
+            ->assertJsonPath('error.code', 'ALREADY_ASSIGNED')->assertJsonPath('error.details.assigned_to.name', 'Ali');
+        $this->assertSame(5, (int) $lead->fresh()->assigned_to);
+
+        $this->postJson($url, ['user_id' => 6, 'only_if_unassigned' => false], $action)->assertOk();
+        $this->assertSame(6, (int) $lead->fresh()->assigned_to);
+        $this->assertSame(2, LeadActivity::where('lead_id', $lead->id)->count());
+        $this->assertStringContainsString('Moved from Ali to Sara', LeadActivity::where('lead_id', $lead->id)->latest('id')->value('body'));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private function auth(): array
@@ -459,6 +528,7 @@ class CompanyOsServiceApiTest extends TestCase
             $table->id();
             $table->string('name');
             $table->unsignedBigInteger('company_id')->nullable();
+            $table->unsignedBigInteger('parent_team_id')->nullable();
             $table->timestamps();
         });
         Schema::create('brand_team', function (Blueprint $table) {
@@ -502,6 +572,15 @@ class CompanyOsServiceApiTest extends TestCase
             $table->id();
             $table->string('name');
             $table->string('email')->unique();
+            $table->unsignedBigInteger('role_id')->nullable();
+            $table->unsignedBigInteger('team_id')->nullable();
+            $table->unsignedBigInteger('sub_team_id')->nullable();
+            $table->string('account_status')->default('active');
+            $table->timestamps();
+        });
+        Schema::create('roles', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
             $table->timestamps();
         });
         Schema::create('lead_activities', function (Blueprint $table) {

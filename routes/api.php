@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Service\ServiceDataController;
 use App\Http\Controllers\Api\Service\ServiceEventController;
 use App\Http\Controllers\Api\Service\ServiceLeadController;
 use App\Http\Controllers\Api\Service\ServiceLeadStatsController;
+use App\Http\Controllers\Api\Service\ServiceSalesTeamController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Http\Request;
@@ -55,6 +56,7 @@ Route::middleware(['service.key', 'throttle:120,1'])->prefix('v1/service')->grou
     Route::get('expenses', [ServiceDataController::class, 'expenses']);
     Route::get('users', [ServiceDataController::class, 'users']);
     Route::get('brands', [ServiceDataController::class, 'brands']);
+    Route::get('sales-team', ServiceSalesTeamController::class);
     Route::get('events', [ServiceEventController::class, 'index']);
 });
 
@@ -65,6 +67,7 @@ Route::middleware('throttle:60,1')->post('v1/intake/lead', [LeadIntakeController
 Route::middleware(['service.key:action', 'throttle:60,1'])->prefix('v1/service/actions')->group(function () {
     Route::post('leads/{lead}/activity', [ServiceLeadController::class, 'addActivity'])->whereNumber('lead');
     Route::post('leads/{lead}/ai-insight', [ServiceLeadController::class, 'aiInsight'])->whereNumber('lead');
+    Route::post('leads/{lead}/assign', [ServiceLeadController::class, 'assign'])->whereNumber('lead');
     Route::post('leads', [ServiceLeadController::class, 'storeFromEmail']);
 });
 

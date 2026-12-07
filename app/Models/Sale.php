@@ -296,9 +296,12 @@ class Sale extends Model
         $refunded = self::STATUS_REFUNDED;
         $chargeback = self::STATUS_CHARGEBACK;
 
-        return "GREATEST(0, {$table}.amount"
-            ." - IF({$table}.is_refunded = 1 OR {$table}.status = '{$refunded}', COALESCE({$table}.refunded_amount, {$table}.amount), 0)"
-            ." - IF({$table}.is_chargeback = 1 OR {$table}.status = '{$chargeback}', COALESCE({$table}.chargeback_amount, {$table}.amount), 0))";
+        // Standard SQL (CASE, not MySQL's GREATEST/IF) so it also runs on the sqlite test database.
+        $net = "{$table}.amount"
+            ." - CASE WHEN {$table}.is_refunded = 1 OR {$table}.status = '{$refunded}' THEN COALESCE({$table}.refunded_amount, {$table}.amount) ELSE 0 END"
+            ." - CASE WHEN {$table}.is_chargeback = 1 OR {$table}.status = '{$chargeback}' THEN COALESCE({$table}.chargeback_amount, {$table}.amount) ELSE 0 END";
+
+        return "CASE WHEN ({$net}) > 0 THEN ({$net}) ELSE 0 END";
     }
 
     public static function sumNet(Builder $query): float

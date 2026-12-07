@@ -54,6 +54,13 @@ Rate limit: 120 requests per minute.
 | GET | `/expenses` | `from`, `to`, `category`, paging | Office expenses (PKR) |
 | GET | `/users` | paging | CRM users: name, email, role, team, account status |
 | GET | `/events` | `after` (last id seen, default 0), `limit` (default 100, max 500) | New events in id order |
+| GET | `/sales-team` | `tz` (default `Asia/Karachi`), `days` (7–365, default 90) | Active Agents and Managers: team ids (with sub/parent team), brand ids of those teams, `load` (open leads, hot open, new today, overdue follow-ups) and `performance` over `days` (leads assigned/won, approved non-refunded sales count/amount/biggest). Open = not customer/lost |
+
+Action endpoint (action key) for lead assignment:
+
+| Method | Path | Body | Does |
+|---|---|---|---|
+| POST | `/actions/leads/{id}/assign` | `user_id`, `reason?`, `only_if_unassigned?` (default true), `actor_email?` | Sets `assigned_to` and adds a timeline note with the reason. Same person again → `duplicate: true`. Owned by someone else and `only_if_unassigned` → 409 `ALREADY_ASSIGNED`. Inactive user → 422 `USER_NOT_AVAILABLE` |
 
 ### `/summary` definitions
 
@@ -61,8 +68,8 @@ These match the CRM finance dashboard, so both show the same numbers.
 
 | Field | Meaning |
 |---|---|
-| `sales.booked`, `sales.count` | Approved, not refunded sales with `sale_date` in range |
-| `sales.completed_revenue` | Approved sales with status `completed` in range (CRM overview "revenue") |
+| `sales.booked`, `sales.count` | Approved sales with `sale_date` in range, gross (refunded and chargeback sales included; see `refunds_*`, `chargebacks_*`) |
+| `sales.completed_revenue` | Approved completed sales plus refunded/chargeback sales at their net amount (amount − refunded − chargeback, never below 0), in range (CRM overview "revenue") |
 | `sales.received` | Sale-linked receipts by `issued_at` + invoice payments by `paid_at`, void invoices excluded |
 | `sales.refunds_total`, `refunds_count` | Sales refunded (`refunded_at`) in range |
 | `sales.awaiting_approval_count` | Submitted sales still pending approval (any date) |

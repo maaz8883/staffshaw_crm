@@ -199,6 +199,70 @@ class ServiceLeadController extends Controller
     }
 
     /**
+     * POST /api/v1/service/actions/leads/{lead}/assign
+     * CompanyOS's lead assignment: give the lead to a salesperson and note why on its timeline.
+     * Body: { user_id, reason?, only_if_unassigned?: bool (default true), actor_email? }
+     * A lead someone already owns is never taken away unless only_if_unassigned is false
+     * (a manager chose to move it); then 409 ALREADY_ASSIGNED is returned instead.
+     */
+    public function assign(Request $request, Lead $lead): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'user_id' => 'required|integer',
+            'reason' => 'nullable|string|max:500',
+            'only_if_unassigned' => 'nullable|boolean',
+            'actor_email' => 'nullable|email|max:191',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['error' => [
+                'code' => 'VALIDATION_FAILED',
+                'message' => 'Invalid request body.',
+                'details' => $validator->errors()->toArray(),
+            ]], 422);
+        }
+        $d = $validator->validated();
+
+        $user = User::query()->find($d['user_id']);
+        if (! $user || $user->account_status !== User::ACCOUNT_ACTIVE) {
+            return response()->json(['error' => ['code' => 'USER_NOT_AVAILABLE', 'message' => 'That user does not exist or is not active.']], 422);
+        }
+
+        $present = fn () => $this->present($lead->fresh(['team:id,name', 'brand:id,name', 'assignedUser:id,name,email']));
+
+        if ((int) $lead->assigned_to === (int) $user->id) {
+            return response()->json(['data' => ['duplicate' => true, 'lead' => $present()]]);
+        }
+
+        $onlyIfUnassigned = $d['only_if_unassigned'] ?? true;
+        if ($lead->assigned_to && $onlyIfUnassigned) {
+            $current = User::query()->find($lead->assigned_to, ['id', 'name']);
+
+            return response()->json(['error' => [
+                'code' => 'ALREADY_ASSIGNED',
+                'message' => 'This lead already belongs to '.($current?->name ?? 'someone else').'.',
+                'details' => ['assigned_to' => $current ? ['id' => $current->id, 'name' => $current->name] : null],
+            ]], 409);
+        }
+
+        $actorId = ! empty($d['actor_email']) ? User::query()->where('email', $d['actor_email'])->value('id') : null;
+        $from = $lead->assigned_to ? User::query()->whereKey($lead->assigned_to)->value('name') : null;
+        $note = ($from ? "Moved from {$from} to {$user->name}" : "Assigned to {$user->name}").' by CompanyOS.'
+            .(! empty($d['reason']) ? "\nWhy: ".trim($d['reason']) : '');
+
+        DB::transaction(function () use ($lead, $user, $actorId, $note) {
+            $lead->update(['assigned_to' => $user->id]);
+            LeadActivity::query()->create([
+                'lead_id' => $lead->id,
+                'user_id' => $actorId,
+                'type' => LeadActivity::TYPE_NOTE,
+                'body' => mb_substr($note, 0, 2000),
+            ]);
+        });
+
+        return response()->json(['data' => ['duplicate' => false, 'lead' => $present()]]);
+    }
+
+    /**
      * POST /api/v1/service/actions/leads/{lead}/ai-insight
      * What the CompanyOS AI sales assistant learned from its email conversation with the lead.
      * Body: { score: hot|warm|cold, interest: 0-100, stage, summary, next_step?, meeting_at?: ISO-8601,

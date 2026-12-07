@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Company-wide figures for CompanyOS. Definitions mirror the CRM finance dashboard
  * (Admin\DashboardController::financeDashboard) so both show the same numbers:
- * - booked: approved, not refunded sales by sale_date (USD)
+ * - booked: approved sales by sale_date, gross — refunded/chargeback ones included (USD)
+ * - completed_revenue: completed + refunded/chargeback sales at their net amount (Sale::netAmountSql)
  * - received: sale-linked receipts by issued_at + invoice payments by paid_at, void invoices excluded (USD)
  * - ppc: team PPC spend for every month the range touches (USD)
  * - expenses: office expenses by expense_date (PKR)
