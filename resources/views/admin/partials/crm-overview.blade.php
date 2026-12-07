@@ -24,9 +24,13 @@
     .kpi-value { font-size:22px; font-weight:700; color:var(--text-primary); line-height:1.2; margin-top:4px; }
     .kpi-sub { font-size:12px; color:var(--text-muted); margin-top:2px; }
     .kpi-revenue { border-bottom-color:#1e293b; }
-    .kpi-invoice { border-bottom-color:#ef4444; }
-    .kpi-leads { border-bottom-color:#3b82f6; }
-    .kpi-pipeline { border-bottom-color:#f59e0b; }
+    .kpi-invoice { border-bottom-color:#f59e0b; }
+    .kpi-today { border-bottom-color:#22c55e; }
+    .kpi-pending { border-bottom-color:#3b82f6; }
+    .kpi-refund { border-bottom-color:#ef4444; }
+    .kpi-chargeback { border-bottom-color:#7f1d1d; }
+    .kpi-mix { border-bottom-color:#6366f1; }
+    .kpi-leads { border-bottom-color:#0ea5e9; }
     [data-theme="dark"] .kpi-revenue { border-bottom-color:#94a3b8; }
     .dash-chart { height:220px; }
     .dash-card-title { font-size:13px; font-weight:600; color:var(--text-primary); }
@@ -73,6 +77,7 @@
     .sale-row a { color:var(--text-primary); font-weight:600; }
 </style>
 
+{{-- Primary snapshot --}}
 <div class="row g-3 mb-3">
     <div class="col-6 col-xl-3">
         <div class="kpi kpi-revenue">
@@ -82,6 +87,35 @@
         </div>
     </div>
     <div class="col-6 col-xl-3">
+        <div class="kpi kpi-mix">
+            <div class="kpi-label">Front / Upsell (MTD)</div>
+            <div class="kpi-value" style="font-size:18px">
+                ${{ number_format($crmOverview['front_revenue'] ?? 0, 0) }}
+                <span style="color:var(--text-muted);font-weight:600">/</span>
+                ${{ number_format($crmOverview['upsell_revenue'] ?? 0, 0) }}
+            </div>
+            <div class="kpi-sub">Net after refunds</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="kpi kpi-today">
+            <div class="kpi-label">Today</div>
+            <div class="kpi-value">${{ number_format($crmOverview['today_booked'] ?? 0, 0) }}</div>
+            <div class="kpi-sub">Received ${{ number_format($crmOverview['today_received'] ?? 0, 0) }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="kpi kpi-pending">
+            <div class="kpi-label">Awaiting approval</div>
+            <div class="kpi-value">{{ number_format($crmOverview['pending_count'] ?? 0) }}</div>
+            <div class="kpi-sub">${{ number_format($crmOverview['pending_amount'] ?? 0, 0) }} pending</div>
+        </div>
+    </div>
+</div>
+
+{{-- Money risk / collections --}}
+<div class="row g-3 mb-3">
+    <div class="col-6 col-xl-3">
         <div class="kpi kpi-invoice">
             <div class="kpi-label">Sales with balance</div>
             <div class="kpi-value">{{ $crmOverview['open_invoices'] }}<span style="font-size:14px;color:#94a3b8;font-weight:600"> / {{ $crmOverview['invoice_total'] }}</span></div>
@@ -89,17 +123,24 @@
         </div>
     </div>
     <div class="col-6 col-xl-3">
-        <div class="kpi kpi-leads">
-            <div class="kpi-label">Leads converted</div>
-            <div class="kpi-value">{{ $crmOverview['converted'] }}<span style="font-size:14px;color:#94a3b8;font-weight:600"> / {{ $crmOverview['lead_total'] }}</span></div>
-            <div class="kpi-sub">Clients from pipeline</div>
+        <div class="kpi kpi-refund">
+            <div class="kpi-label">Refunds (MTD)</div>
+            <div class="kpi-value text-danger">${{ number_format($crmOverview['refunds_mtd'] ?? 0, 0) }}</div>
+            <div class="kpi-sub">{{ number_format($crmOverview['refunds_mtd_count'] ?? 0) }} sale{{ ($crmOverview['refunds_mtd_count'] ?? 0) === 1 ? '' : 's' }}</div>
         </div>
     </div>
     <div class="col-6 col-xl-3">
-        <div class="kpi kpi-pipeline">
-            <div class="kpi-label">Active leads</div>
-            <div class="kpi-value">{{ $crmOverview['active_leads'] }}</div>
-            <div class="kpi-sub">Still in pipeline</div>
+        <div class="kpi kpi-chargeback">
+            <div class="kpi-label">Chargebacks (MTD)</div>
+            <div class="kpi-value text-danger">${{ number_format($crmOverview['chargebacks_mtd'] ?? 0, 0) }}</div>
+            <div class="kpi-sub">{{ number_format($crmOverview['chargebacks_mtd_count'] ?? 0) }} sale{{ ($crmOverview['chargebacks_mtd_count'] ?? 0) === 1 ? '' : 's' }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="kpi kpi-leads">
+            <div class="kpi-label">Leads</div>
+            <div class="kpi-value">{{ number_format($crmOverview['active_leads']) }}</div>
+            <div class="kpi-sub">{{ number_format($crmOverview['converted']) }} converted · {{ number_format($crmOverview['lead_total']) }} total</div>
         </div>
     </div>
 </div>
@@ -126,7 +167,7 @@
 
 @php
     $showLeads = array_sum($leadValues) > 0;
-    $salesCol = $showLeads ? 'col-lg-8' : 'col-12';
+    $overdueTop = $crmOverview['overdue_top'] ?? collect();
 @endphp
 <div class="row g-3 mb-3">
     @if($showLeads)
@@ -139,7 +180,32 @@
         </div>
     </div>
     @endif
-    <div class="{{ $salesCol }}">
+    <div class="{{ $showLeads ? 'col-lg-4' : 'col-lg-6' }}">
+        <div class="card h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="dash-card-title">Overdue balances</div>
+                    <span class="text-muted small">30+ days</span>
+                </div>
+                @forelse($overdueTop as $sale)
+                    @php $due = max(0, (float) $sale->amount - (float) $sale->received_amount); @endphp
+                    <div class="d-flex justify-content-between align-items-center py-2 sale-row">
+                        <div>
+                            <a href="{{ route('admin.sales.show', $sale) }}" class="text-decoration-none">{{ \Illuminate\Support\Str::limit($sale->title, 26) }}</a>
+                            <div class="text-muted" style="font-size:11px">
+                                {{ $sale->client_name ?: '—' }}
+                                · {{ optional($sale->sale_date)->format('d M Y') }}
+                            </div>
+                        </div>
+                        <div class="fw-semibold text-danger">${{ number_format($due, 0) }}</div>
+                    </div>
+                @empty
+                    <div class="text-muted small py-4 text-center">No overdue balances</div>
+                @endforelse
+            </div>
+        </div>
+    </div>
+    <div class="{{ $showLeads ? 'col-lg-4' : 'col-lg-6' }}">
         <div class="card h-100">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center mb-2">
@@ -149,7 +215,7 @@
                 @forelse($crmOverview['recent_sales'] as $sale)
                     <div class="d-flex justify-content-between align-items-center py-2 sale-row">
                         <div>
-                            <a href="{{ route('admin.sales.show', $sale) }}" class="text-decoration-none sale-row">{{ \Illuminate\Support\Str::limit($sale->title, 28) }}</a>
+                            <a href="{{ route('admin.sales.show', $sale) }}" class="text-decoration-none">{{ \Illuminate\Support\Str::limit($sale->title, 28) }}</a>
                             <div class="text-muted" style="font-size:11px">{{ $sale->client_name ?: ($sale->user?->name ?? '—') }}</div>
                         </div>
                         <div class="fw-semibold">${{ number_format($sale->amount, 0) }}</div>

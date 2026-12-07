@@ -68,13 +68,46 @@ class CrmOverview
         $month = now()->month;
         $year = now()->year;
         \App\Support\TargetCarryForward::ensureMonth($month, $year);
-        $monthRevenue = Sale::sumNet(
-            Sale::query()
-                ->towardRevenue()
-                ->whereMonth('sale_date', $month)
-                ->whereYear('sale_date', $year)
-        );
+        $monthSales = Sale::query()
+            ->towardRevenue()
+            ->whereMonth('sale_date', $month)
+            ->whereYear('sale_date', $year);
+        $monthRevenue = Sale::sumNet($monthSales);
         $monthTarget = (float) TeamTarget::query()->where('month', $month)->where('year', $year)->sum('target_amount');
+        $frontRevenue = Sale::sumNet((clone $monthSales)->where('sale_type', Sale::TYPE_FRONT));
+        $upsellRevenue = Sale::sumNet((clone $monthSales)->where('sale_type', Sale::TYPE_UPSELL));
+
+        $today = now()->toDateString();
+        $todaySales = Sale::query()->towardRevenue()->whereDate('sale_date', $today);
+        $todayBooked = Sale::sumNet($todaySales);
+        $todayReceived = round((float) (clone $todaySales)->sum('received_amount'), 2);
+
+        $pendingQ = Sale::query()
+            ->where('approval_status', Sale::APPROVAL_PENDING)
+            ->where('is_draft', false);
+        $pendingCount = (clone $pendingQ)->count();
+        $pendingAmount = round((float) (clone $pendingQ)->sum('amount'), 2);
+
+        $refundsMtdQ = Sale::query()
+            ->where('is_refunded', true)
+            ->whereMonth('refunded_at', $month)
+            ->whereYear('refunded_at', $year);
+        $refundsMtd = round((float) (clone $refundsMtdQ)->sum(DB::raw('COALESCE(refunded_amount, amount)')), 2);
+        $refundsMtdCount = (clone $refundsMtdQ)->count();
+
+        $chargebacksMtdQ = Sale::query()
+            ->where('is_chargeback', true)
+            ->whereMonth('chargeback_at', $month)
+            ->whereYear('chargeback_at', $year);
+        $chargebacksMtd = round((float) (clone $chargebacksMtdQ)->sum(DB::raw('COALESCE(chargeback_amount, amount)')), 2);
+        $chargebacksMtdCount = (clone $chargebacksMtdQ)->count();
+
+        $overdueTop = (clone $withBalance)
+            ->whereDate('sale_date', '<', $overdueCutoff)
+            ->with('user:id,name')
+            ->orderByRaw('(amount - received_amount) desc')
+            ->limit(5)
+            ->get(['id', 'title', 'client_name', 'amount', 'received_amount', 'sale_date', 'user_id']);
 
         $trendStart = now()->subMonths(5)->startOfMonth();
         $trendRows = Sale::query()
@@ -148,6 +181,17 @@ class CrmOverview
                 'labels' => ['Paid', 'Open', 'Overdue'],
                 'values' => [$paidCount, $openCount, $overdueCount],
             ],
+            'front_revenue' => $frontRevenue,
+            'upsell_revenue' => $upsellRevenue,
+            'today_booked' => $todayBooked,
+            'today_received' => $todayReceived,
+            'pending_count' => $pendingCount,
+            'pending_amount' => $pendingAmount,
+            'refunds_mtd' => $refundsMtd,
+            'refunds_mtd_count' => $refundsMtdCount,
+            'chargebacks_mtd' => $chargebacksMtd,
+            'chargebacks_mtd_count' => $chargebacksMtdCount,
+            'overdue_top' => $overdueTop,
             'team_cards' => array_slice($teamCards, 0, 6),
             'recent_sales' => $recentSales,
         ];
