@@ -12,44 +12,47 @@
     'showAgent' => false,
 ])
 
-<div class="row g-3 mb-4">
-    <div class="col-md-6">
-        <div class="card border-0 shadow-sm h-100"><div class="card-body">
-            <div class="text-muted small">New clients (period)</div>
-            <div class="fs-4 fw-semibold">{{ number_format($newClients) }}</div>
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-4">
+        <div class="card border-0 shadow-sm h-100"><div class="card-body py-3">
+            <div class="text-muted small">New clients</div>
+            <div class="fw-bold fs-4">{{ number_format($newClients) }}</div>
         </div></div>
     </div>
-    <div class="col-md-6">
-        <div class="card border-0 shadow-sm h-100"><div class="card-body">
-            <div class="text-muted small">Active clients (all time)</div>
-            <div class="fs-4 fw-semibold">{{ number_format($activeClients) }}</div>
+    <div class="col-6 col-md-4">
+        <div class="card border-0 shadow-sm h-100"><div class="card-body py-3">
+            <div class="text-muted small">Active clients</div>
+            <div class="fw-bold fs-4">{{ number_format($activeClients) }}</div>
+            <div class="text-muted small mt-1">All time</div>
         </div></div>
     </div>
 </div>
 
 <div class="card border-0 shadow-sm">
-    <div class="card-header fw-semibold">Top clients by period revenue</div>
+    <div class="card-header bg-transparent border-0 pb-0 fw-semibold">Top clients by net revenue (period)</div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-sm mb-0 align-middle">
-                <thead>
+                <thead class="table-light">
                     <tr>
+                        <th>#</th>
                         <th>Client</th>
                         <th>Email</th>
-                        <th class="text-end">Period revenue</th>
+                        <th class="text-end">Net revenue</th>
                     </tr>
                 </thead>
                 <tbody>
-                @forelse($topClients as $client)
+                @forelse($topClients as $i => $client)
                     <tr>
+                        <td class="text-muted">{{ $i + 1 }}</td>
                         <td>
-                            <a href="{{ route('admin.clients.show', $client) }}">{{ $client->name }}</a>
+                            <a href="{{ route('admin.clients.show', $client) }}" class="fw-semibold text-decoration-none">{{ $client->name }}</a>
                         </td>
                         <td class="text-muted">{{ $client->email ?: '—' }}</td>
                         <td class="text-end fw-semibold">${{ number_format((float) ($client->period_revenue ?? 0), 2) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="3" class="text-muted text-center py-4">No clients found.</td></tr>
+                    <tr><td colspan="4" class="text-muted text-center py-4">No clients with sales in this period.</td></tr>
                 @endforelse
                 </tbody>
             </table>

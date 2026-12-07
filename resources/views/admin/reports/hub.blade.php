@@ -12,77 +12,81 @@
 @endphp
 <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
     <div>
-        <h5 class="mb-1">{{ $canViewOrgReports ? 'Business reports' : 'Team reports' }}</h5>
-        <p class="text-muted small mb-0">
-            @if($canViewOrgReports)
-                Full overview for {{ $monthLabel }}. Open any report for filters and detail.
-            @else
-                Your team overview for {{ $monthLabel }}. Figures are limited to teams you lead.
-            @endif
-        </p>
+        <h5 class="mb-1">{{ $canViewOrgReports ? 'Business overview' : 'Team overview' }}</h5>
+        <p class="text-muted small mb-0">{{ $monthLabel }} · open a report for detail</p>
     </div>
     <a href="{{ route('admin.targets.index') }}" class="btn btn-outline-primary btn-sm">
-        <i class="bi bi-bullseye"></i> Sales Performance / Targets
+        <i class="bi bi-bullseye"></i> Targets
     </a>
 </div>
 
 <div class="row g-3 mb-4">
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="card border-0 shadow-sm h-100">
-            <div class="card-body">
-                <div class="text-muted small">Revenue (MTD)</div>
+            <div class="card-body py-3">
+                <div class="text-muted small">Net revenue (MTD)</div>
                 <div class="fs-4 fw-semibold">${{ number_format($kpis['revenue'], 2) }}</div>
             </div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="card border-0 shadow-sm h-100">
-            <div class="card-body">
-                <div class="text-muted small">Received (MTD sales)</div>
-                <div class="fs-4 fw-semibold">${{ number_format($kpis['received'], 2) }}</div>
+            <div class="card-body py-3">
+                <div class="text-muted small">Received (MTD)</div>
+                <div class="fs-4 fw-semibold text-success">${{ number_format($kpis['received'], 2) }}</div>
             </div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
+    <div class="col-6 col-lg">
         <div class="card border-0 shadow-sm h-100">
-            <div class="card-body">
-                <div class="text-muted small">{{ $canViewOrgReports ? 'Open AR (invoices)' : 'Sale balance open' }}</div>
+            <div class="card-body py-3">
+                <div class="text-muted small">Refunds (MTD)</div>
+                <div class="fs-4 fw-semibold text-danger">${{ number_format($kpis['refunds'] ?? 0, 2) }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-body py-3">
+                <div class="text-muted small">{{ $canViewOrgReports ? 'Open AR' : 'Open sale balance' }}</div>
                 <div class="fs-4 fw-semibold text-warning">${{ number_format($kpis['open_ar'], 2) }}</div>
             </div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
+    @unless(auth()->user()?->hasRole('Finance'))
+    <div class="col-6 col-lg">
         <div class="card border-0 shadow-sm h-100">
-            <div class="card-body">
+            <div class="card-body py-3">
                 <div class="text-muted small">Active leads</div>
                 <div class="fs-4 fw-semibold">{{ number_format($kpis['active_leads']) }}</div>
             </div>
         </div>
     </div>
+    @endunless
 </div>
 
 @php
     $salesCards = [
-        ['route' => 'admin.reports.sales', 'icon' => 'cash-stack', 'title' => 'Sales report', 'desc' => 'Revenue trends, Front/Upsell, approvals & status'],
-        ['route' => 'admin.reports.team', 'icon' => 'people', 'title' => 'Team report', 'desc' => 'Revenue and volume by team'],
-        ['route' => 'admin.reports.user', 'icon' => 'person-badge', 'title' => 'Agent report', 'desc' => 'Agent leaderboard by revenue'],
-        ['route' => 'admin.reports.brands', 'icon' => 'tags', 'title' => 'Brand report', 'desc' => 'Sales performance by brand'],
-        ['route' => 'admin.reports.merchants', 'icon' => 'credit-card', 'title' => 'Merchant report', 'desc' => 'Gross, refunds & net by payment merchant'],
+        ['route' => 'admin.reports.sales', 'icon' => 'cash-stack', 'title' => 'Sales', 'desc' => 'Net revenue, refunds, front / upsell'],
+        ['route' => 'admin.reports.team', 'icon' => 'people', 'title' => 'Team', 'desc' => 'Net revenue by team'],
+        ['route' => 'admin.reports.user', 'icon' => 'person-badge', 'title' => 'Agents', 'desc' => 'Agent leaderboard'],
+        ['route' => 'admin.reports.brands', 'icon' => 'tags', 'title' => 'Brands', 'desc' => 'Net revenue by brand'],
+        ['route' => 'admin.reports.merchants', 'icon' => 'credit-card', 'title' => 'Merchants', 'desc' => 'Gross, refunds, chargebacks, net'],
     ];
     if ($canViewOrgReports && ! ($singleCompany ?? false)) {
-        $salesCards[] = ['route' => 'admin.reports.company', 'icon' => 'buildings', 'title' => 'Company report', 'desc' => 'Revenue broken down by company'];
+        $salesCards[] = ['route' => 'admin.reports.company', 'icon' => 'buildings', 'title' => 'Company', 'desc' => 'Net revenue by company'];
     }
     $financeCards = [
-        ['route' => 'admin.reports.invoices', 'icon' => 'receipt', 'title' => 'Invoices & payments', 'desc' => $canViewOrgReports ? 'AR invoices, receipts, paid vs open' : 'Team sale receipts & open balances'],
+        ['route' => 'admin.reports.invoices', 'icon' => 'receipt', 'title' => 'Invoices', 'desc' => $canViewOrgReports ? 'AR, receipts, payments' : 'Sale receipts & balances'],
     ];
     if (auth()->user()?->hasRole(['Admin', 'Finance'])) {
-        $financeCards[] = ['route' => 'admin.reports.expenses', 'icon' => 'wallet2', 'title' => 'Expenses report', 'desc' => 'Spend by category, billable vs not'];
+        $financeCards[] = ['route' => 'admin.reports.expenses', 'icon' => 'wallet2', 'title' => 'Expenses', 'desc' => 'Spend by category'];
     }
     $groups = [
-        'Sales & revenue' => $salesCards,
-        'Pipeline & clients' => [
-            ...(auth()->user()?->hasRole('Finance') ? [] : [['route' => 'admin.reports.leads', 'icon' => 'funnel', 'title' => 'Leads report', 'desc' => 'Pipeline by status, source & conversion']]),
-            ['route' => 'admin.reports.clients', 'icon' => 'people-fill', 'title' => 'Clients report', 'desc' => 'New clients and linked sales'],
+        'Sales' => $salesCards,
+        'Pipeline' => [
+            ...(auth()->user()?->hasRole('Finance') ? [] : [['route' => 'admin.reports.leads', 'icon' => 'funnel', 'title' => 'Leads', 'desc' => 'New leads & conversion']]),
+            ['route' => 'admin.reports.clients', 'icon' => 'people-fill', 'title' => 'Clients', 'desc' => 'New clients & top revenue'],
         ],
         'Finance' => $financeCards,
     ];

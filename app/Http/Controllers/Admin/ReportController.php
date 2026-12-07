@@ -231,6 +231,13 @@ class ReportController extends Controller
                 ->value('outstanding');
         }
 
+        $refundsMtd = (float) $this->salesBaseQuery()
+            ->where(function ($q) {
+                $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
+            })
+            ->whereBetween('refunded_at', [$from, $to])
+            ->sum(DB::raw('COALESCE(refunded_amount, amount)'));
+
         return view('admin.reports.hub', [
             'monthLabel' => now()->format('F Y'),
             'isTeamHead' => $this->isTeamHead(),
@@ -238,6 +245,7 @@ class ReportController extends Controller
             'kpis' => [
                 'revenue' => Sale::sumNet($approvedSales),
                 'received' => (float) (clone $approvedSales)->sum('received_amount'),
+                'refunds' => round($refundsMtd, 2),
                 'open_ar' => (float) $openAr,
                 'active_leads' => (clone $leadQ)->count(),
             ],
@@ -263,33 +271,28 @@ class ReportController extends Controller
 
         $companyRows = $companies->map(function (Company $company) use ($salesInPeriod) {
             $sq = (clone $salesInPeriod)->where('company_id', $company->id);
-            $approved = (clone $sq)->where('approval_status', Sale::APPROVAL_APPROVED);
+            $toward = (clone $sq)->where(function ($q) {
+                $q->where('status', 'completed')
+                    ->orWhere('is_refunded', true)
+                    ->orWhere('is_chargeback', true)
+                    ->orWhere('status', Sale::STATUS_REFUNDED)
+                    ->orWhere('status', Sale::STATUS_CHARGEBACK);
+            })->where('approval_status', Sale::APPROVAL_APPROVED);
 
             return [
                 'company' => $company,
-                'revenue' => Sale::sumNet(
-                    (clone $approved)->where(function ($q) {
-                        $q->where('status', 'completed')
-                            ->orWhere('is_refunded', true)
-                            ->orWhere('is_chargeback', true)
-                            ->orWhere('status', Sale::STATUS_REFUNDED)
-                            ->orWhere('status', Sale::STATUS_CHARGEBACK);
-                    })
-                ),
-                'completed_count' => (clone $approved)->where(function ($q) {
-                    $q->where('status', 'completed')
-                        ->orWhere('is_refunded', true)
-                        ->orWhere('is_chargeback', true)
-                        ->orWhere('status', Sale::STATUS_REFUNDED)
-                        ->orWhere('status', Sale::STATUS_CHARGEBACK);
-                })->count(),
+                'revenue' => Sale::sumNet($toward),
+                'sales_count' => (clone $toward)->count(),
                 'pending_approval' => (clone $sq)->where('approval_status', Sale::APPROVAL_PENDING)->count(),
-                'total_in_period' => (clone $sq)->count(),
             ];
-        });
+        })->filter(fn ($r) => $r['sales_count'] > 0 || $r['pending_approval'] > 0)
+            ->sortByDesc('revenue')
+            ->values();
 
         return view('admin.reports.company', array_merge($ctx, [
             'companyRows' => $companyRows,
+            'summaryNet' => round((float) $companyRows->sum('revenue'), 2),
+            'summarySales' => (int) $companyRows->sum('sales_count'),
         ]));
     }
 
@@ -297,18 +300,27 @@ class ReportController extends Controller
     {
         $ctx = $this->prepareSalesContext($request);
         $approvedCompleted = $ctx['approvedCompleted'];
+        $salesInPeriod = $ctx['salesInPeriod'];
 
         $teams = $ctx['teams'];
 
-        $revenueByTeam = $teams->map(function (Team $team) use ($approvedCompleted) {
+        $revenueByTeam = $teams->map(function (Team $team) use ($approvedCompleted, $salesInPeriod) {
             $base = (clone $approvedCompleted)->where('team_id', $team->id);
+            $refunds = (clone $salesInPeriod)
+                ->where('team_id', $team->id)
+                ->where(function ($q) {
+                    $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
+                });
 
             return [
                 'team' => $team,
                 'revenue' => Sale::sumNet($base),
                 'count' => (clone $base)->count(),
+                'refunds' => round((float) (clone $refunds)->sum(DB::raw('COALESCE(refunded_amount, amount)')), 2),
             ];
-        })->values();
+        })->filter(fn ($r) => $r['count'] > 0 || $r['refunds'] > 0)
+            ->sortByDesc('revenue')
+            ->values();
 
         $teamLabels = $revenueByTeam->map(fn ($r) => $r['team']->name)->values()->all();
         $teamValues = $revenueByTeam->map(fn ($r) => round($r['revenue'], 2))->values()->all();
@@ -317,6 +329,9 @@ class ReportController extends Controller
             'revenueByTeam' => $revenueByTeam,
             'teamChartLabels' => $teamLabels,
             'teamChartValues' => $teamValues,
+            'summaryNet' => round((float) $revenueByTeam->sum('revenue'), 2),
+            'summarySales' => (int) $revenueByTeam->sum('count'),
+            'summaryRefunds' => round((float) $revenueByTeam->sum('refunds'), 2),
         ]));
     }
 
@@ -324,35 +339,37 @@ class ReportController extends Controller
     {
         $ctx = $this->prepareSalesContext($request);
         $salesInPeriod = $ctx['salesInPeriod'];
-        $approvedInPeriod = $ctx['approvedInPeriod'];
         $approvedCompleted = $ctx['approvedCompleted'];
         $dateFrom = $ctx['dateFrom'];
         $dateTo = $ctx['dateTo'];
 
-        $revenue = Sale::sumNet($approvedCompleted);
-        $received = (float) (clone $approvedCompleted)->sum('received_amount');
-        $outstanding = max(0, $revenue - $received);
-        $completedCount = (clone $approvedCompleted)->count();
-        $pendingApprovalCount = (clone $salesInPeriod)->where('approval_status', Sale::APPROVAL_PENDING)->count();
-        $refundedCount = (clone $salesInPeriod)->where(function ($q) {
-            $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
-        })->count();
-        $chargebackCount = (clone $salesInPeriod)->where(function ($q) {
-            $q->where('is_chargeback', true)->orWhere('status', Sale::STATUS_CHARGEBACK);
-        })->count();
+        $gross = round((float) (clone $approvedCompleted)->sum('amount'), 2);
+        $netRevenue = Sale::sumNet($approvedCompleted);
+        $received = round((float) (clone $approvedCompleted)->sum('received_amount'), 2);
 
+        $refundQuery = (clone $salesInPeriod)->where(function ($q) {
+            $q->where('is_refunded', true)->orWhere('status', Sale::STATUS_REFUNDED);
+        });
+        $chargebackQuery = (clone $salesInPeriod)->where(function ($q) {
+            $q->where('is_chargeback', true)->orWhere('status', Sale::STATUS_CHARGEBACK);
+        });
+        $refundTotal = round((float) (clone $refundQuery)->sum(DB::raw('COALESCE(refunded_amount, amount)')), 2);
+        $chargebackTotal = round((float) (clone $chargebackQuery)->sum(DB::raw('COALESCE(chargeback_amount, amount)')), 2);
+        $refundCount = (clone $refundQuery)->count();
+        $chargebackCount = (clone $chargebackQuery)->count();
+
+        $openOutstanding = round((float) (clone $approvedCompleted)
+            ->where('is_refunded', false)
+            ->where('is_chargeback', false)
+            ->whereColumn('received_amount', '<', 'amount')
+            ->sum(DB::raw('amount - received_amount')), 2);
+
+        $salesCount = (clone $approvedCompleted)->count();
+        $pendingApprovalCount = (clone $salesInPeriod)->where('approval_status', Sale::APPROVAL_PENDING)->count();
         $frontRevenue = Sale::sumNet((clone $approvedCompleted)->where('sale_type', Sale::TYPE_FRONT));
         $upsellRevenue = Sale::sumNet((clone $approvedCompleted)->where('sale_type', Sale::TYPE_UPSELL));
-
-        $salesByStatus = collect(Sale::allStatuses())->mapWithKeys(fn (string $s) => [
-            $s => (clone $approvedInPeriod)->where('status', $s)->count(),
-        ]);
-
-        $approvalBreakdown = [
-            Sale::APPROVAL_APPROVED => (clone $salesInPeriod)->where('approval_status', Sale::APPROVAL_APPROVED)->count(),
-            Sale::APPROVAL_PENDING => (clone $salesInPeriod)->where('approval_status', Sale::APPROVAL_PENDING)->count(),
-            Sale::APPROVAL_REJECTED => (clone $salesInPeriod)->where('approval_status', Sale::APPROVAL_REJECTED)->count(),
-        ];
+        $frontCount = (clone $approvedCompleted)->where('sale_type', Sale::TYPE_FRONT)->count();
+        $upsellCount = (clone $approvedCompleted)->where('sale_type', Sale::TYPE_UPSELL)->count();
 
         $dailyRows = (clone $approvedCompleted)
             ->toBase()
@@ -370,17 +387,20 @@ class ReportController extends Controller
         }
 
         return view('admin.reports.sales', array_merge($ctx, [
-            'revenue' => $revenue,
+            'gross' => $gross,
+            'netRevenue' => $netRevenue,
             'received' => $received,
-            'outstanding' => $outstanding,
-            'completedCount' => $completedCount,
-            'pendingApprovalCount' => $pendingApprovalCount,
-            'refundedCount' => $refundedCount,
+            'outstanding' => $openOutstanding,
+            'refundTotal' => $refundTotal,
+            'refundCount' => $refundCount,
+            'chargebackTotal' => $chargebackTotal,
             'chargebackCount' => $chargebackCount,
+            'salesCount' => $salesCount,
+            'pendingApprovalCount' => $pendingApprovalCount,
             'frontRevenue' => $frontRevenue,
             'upsellRevenue' => $upsellRevenue,
-            'salesByStatus' => $salesByStatus,
-            'approvalBreakdown' => $approvalBreakdown,
+            'frontCount' => $frontCount,
+            'upsellCount' => $upsellCount,
             'dailyLabels' => $dailyLabels,
             'dailyValues' => $dailyValues,
         ]));
@@ -409,10 +429,14 @@ class ReportController extends Controller
                 'revenue' => $a ? (float) $a->revenue : 0.0,
                 'count' => $a ? (int) $a->cnt : 0,
             ];
-        })->sortByDesc('revenue')->values();
+        })->filter(fn ($r) => $r['count'] > 0)
+            ->sortByDesc('revenue')
+            ->values();
 
         return view('admin.reports.user', array_merge($ctx, [
             'userRows' => $userRows,
+            'summaryNet' => round((float) $userRows->sum('revenue'), 2),
+            'summarySales' => (int) $userRows->sum('count'),
         ]));
     }
 
@@ -438,14 +462,23 @@ class ReportController extends Controller
                 'received' => $a ? (float) $a->received : 0.0,
                 'count' => $a ? (int) $a->cnt : 0,
             ];
-        })->sortByDesc('revenue')->values();
+        })->filter(fn ($r) => $r['count'] > 0)
+            ->sortByDesc('revenue')
+            ->values();
 
         $unassigned = $agg->get(null) ?? $agg->get('');
+        $unassignedRevenue = $unassigned ? (float) $unassigned->revenue : 0.0;
+        $unassignedReceived = $unassigned ? (float) $unassigned->received : 0.0;
+        $unassignedCount = $unassigned ? (int) $unassigned->cnt : 0;
 
         return view('admin.reports.brands', array_merge($ctx, [
             'brandRows' => $brandRows,
-            'unassignedRevenue' => $unassigned ? (float) $unassigned->revenue : 0.0,
-            'unassignedCount' => $unassigned ? (int) $unassigned->cnt : 0,
+            'unassignedRevenue' => $unassignedRevenue,
+            'unassignedReceived' => $unassignedReceived,
+            'unassignedCount' => $unassignedCount,
+            'summaryNet' => round($brandRows->sum('revenue') + $unassignedRevenue, 2),
+            'summaryReceived' => round($brandRows->sum('received') + $unassignedReceived, 2),
+            'summarySales' => (int) ($brandRows->sum('count') + $unassignedCount),
         ]));
     }
 
@@ -646,9 +679,10 @@ class ReportController extends Controller
             $arOpen = (float) Sale::query()
                 ->whereIn('id', $saleIds->isEmpty() ? [0] : $saleIds)
                 ->where('approval_status', Sale::APPROVAL_APPROVED)
-                ->whereRaw('(amount - received_amount) > 0')
-                ->selectRaw('COALESCE(SUM(amount - received_amount), 0) as outstanding')
-                ->value('outstanding');
+                ->where('is_refunded', false)
+                ->where('is_chargeback', false)
+                ->whereColumn('received_amount', '<', 'amount')
+                ->sum(DB::raw('amount - received_amount'));
             $arOverdue = 0.0;
             $paymentsInPeriod = 0.0;
         } else {
