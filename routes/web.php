@@ -327,6 +327,8 @@ Route::prefix('admin')->group(function () {
             Route::post('leads/bulk-delete', [LeadController::class, 'bulkDestroy'])->name('admin.leads.bulk-delete');
             Route::post('leads/{lead}/convert', [LeadController::class, 'convert'])->name('admin.leads.convert');
             Route::post('leads/{lead}/activities', [LeadController::class, 'storeActivity'])->name('admin.leads.activities.store')->whereNumber('lead');
+            Route::post('leads/{lead}/ai-suggestions/{suggestion}', [\App\Http\Controllers\Admin\LeadAiSuggestionController::class, 'decide'])
+                ->name('admin.leads.ai-suggestions.decide')->whereNumber(['lead', 'suggestion']);
             Route::resource('leads', LeadController::class)->names([
                 'index' => 'admin.leads.index', 'create' => 'admin.leads.create',
                 'store' => 'admin.leads.store', 'show' => 'admin.leads.show',

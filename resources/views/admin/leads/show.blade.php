@@ -166,6 +166,80 @@
         </div>
     </div>
 
+    @foreach($aiSuggestions ?? [] as $s)
+        <div class="card mb-3 border-primary">
+            <div class="card-header bg-white d-flex flex-wrap align-items-center gap-2">
+                <strong><i class="bi bi-stars"></i> After the call — AI suggestion</strong>
+                <span class="small text-muted">from your note of {{ $s->created_at->diffForHumans() }}</span>
+                @if($s->email_state === 'requested')
+                    <span class="badge bg-info ms-auto">Email is being sent…</span>
+                @elseif($s->email_state === 'failed')
+                    <span class="badge bg-danger ms-auto">Email not sent</span>
+                @endif
+            </div>
+            <div class="card-body">
+                @if($s->email_state === 'failed')
+                    <div class="alert alert-danger py-2">The email could not be sent: {{ $s->email_error }}</div>
+                @endif
+                @if($s->state === 'pending')
+                    <form method="POST" action="{{ route('admin.leads.ai-suggestions.decide', [$lead, $s]) }}" class="row g-2">
+                        @csrf
+                        <div class="col-12">
+                            <label class="form-label small text-muted mb-1">Note for the timeline (edit if needed)</label>
+                            <textarea name="note" class="form-control" rows="3">{{ $s->note }}</textarea>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small text-muted mb-1">Next follow-up</label>
+                            <input type="date" name="follow_up_at" class="form-control" value="{{ $s->follow_up_at?->toDateString() }}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small text-muted mb-1">Status</label>
+                            <select name="status" class="form-select">
+                                <option value="">Keep ({{ $lead->statusLabel() }})</option>
+                                @foreach(\App\Models\LeadAiSuggestion::STATUSES as $st)
+                                    <option value="{{ $st }}" @selected($s->status === $st)>{{ \App\Models\Lead::STATUS_LABELS[$st] ?? $st }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        @if($s->why)
+                            <div class="col-md-4 small text-muted d-flex align-items-end">{{ $s->why }}</div>
+                        @endif
+                        @if($s->email_body)
+                            <div class="col-12 mt-3">
+                                <label class="form-label small text-muted mb-1">
+                                    Follow-up email to {{ $lead->email ?: 'the lead' }}
+                                    @unless($s->can_email) <span class="text-danger">(cannot be sent from here: no brand inbox in CompanyOS or no email address — copy it if you need it)</span> @endunless
+                                </label>
+                                <input type="text" name="email_subject" class="form-control mb-2" value="{{ $s->email_subject }}">
+                                <textarea name="email_body" class="form-control" rows="7">{{ $s->email_body }}</textarea>
+                            </div>
+                        @endif
+                        <div class="col-12 d-flex flex-wrap gap-2 justify-content-end mt-2">
+                            <button class="btn btn-outline-secondary btn-sm" name="action" value="dismiss" formnovalidate>Dismiss</button>
+                            <button class="btn btn-primary btn-sm" name="action" value="apply">Apply</button>
+                            @if($s->email_body && $s->can_email)
+                                <button class="btn btn-success btn-sm" name="action" value="apply_send">Apply &amp; send email</button>
+                            @endif
+                        </div>
+                    </form>
+                @elseif($s->email_state === 'failed' && $s->can_email)
+                    <form method="POST" action="{{ route('admin.leads.ai-suggestions.decide', [$lead, $s]) }}" class="row g-2">
+                        @csrf
+                        <div class="col-12">
+                            <input type="text" name="email_subject" class="form-control mb-2" value="{{ $s->email_subject }}">
+                            <textarea name="email_body" class="form-control" rows="6">{{ $s->email_body }}</textarea>
+                        </div>
+                        <div class="col-12 text-end">
+                            <button class="btn btn-success btn-sm" name="action" value="send">Try sending again</button>
+                        </div>
+                    </form>
+                @else
+                    <div class="small text-muted">Applied. The email goes out from the brand inbox within a couple of minutes.</div>
+                @endif
+            </div>
+        </div>
+    @endforeach
+
     <div class="card mb-3">
         <div class="card-header bg-white"><strong>Activity / Follow-up Log</strong></div>
         <div class="card-body">

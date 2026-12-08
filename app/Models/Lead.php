@@ -124,6 +124,12 @@ class Lead extends Model
         return $this->hasMany(LeadActivity::class)->latest();
     }
 
+    /** CompanyOS "After the call" suggestions, newest first. */
+    public function aiSuggestions(): HasMany
+    {
+        return $this->hasMany(LeadAiSuggestion::class)->latest('id');
+    }
+
     public function statusLabel(): string
     {
         return self::STATUS_LABELS[$this->status] ?? ucwords(str_replace('_', ' ', (string) $this->status));

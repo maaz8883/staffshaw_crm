@@ -166,7 +166,13 @@ class LeadController extends Controller
         $this->authorizeLead($lead);
         $lead->load(['assignedUser', 'team', 'brand', 'client', 'activities.user']);
 
-        return view('admin.leads.show', compact('lead'));
+        // CompanyOS "After the call" suggestions still waiting (or whose email is on its way / failed).
+        // The table may not exist until its migration runs; the page works without it.
+        $aiSuggestions = \Illuminate\Support\Facades\Schema::hasTable('lead_ai_suggestions')
+            ? $lead->aiSuggestions()->limit(5)->get()->filter->isOpen()->values()
+            : collect();
+
+        return view('admin.leads.show', compact('lead', 'aiSuggestions'));
     }
 
     public function storeActivity(Request $request, Lead $lead): RedirectResponse

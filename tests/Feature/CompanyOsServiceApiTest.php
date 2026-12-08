@@ -499,6 +499,98 @@ class CompanyOsServiceApiTest extends TestCase
         $this->assertStringContainsString('Moved from Ali to Sara', LeadActivity::where('lead_id', $lead->id)->latest('id')->value('body'));
     }
 
+    public function test_leads_filter_by_salesperson_and_open(): void
+    {
+        Lead::create(['name' => 'Mine open', 'status' => 'contacted', 'assigned_to' => 5]);
+        Lead::create(['name' => 'Mine won', 'status' => 'customer', 'assigned_to' => 5]);
+        Lead::create(['name' => 'Other', 'status' => 'contacted', 'assigned_to' => 6]);
+
+        $this->getJson('/api/v1/service/leads?assigned_to=5', $this->auth())->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/service/leads?assigned_to=5&open=1', $this->auth())->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Mine open');
+        $this->getJson('/api/v1/service/leads?open=1', $this->auth())->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/service/leads?assigned_to=abc', $this->auth())->assertStatus(422);
+    }
+
+    // ── after the call ───────────────────────────────────────────────────────
+
+    public function test_after_call_feed_suggestion_apply_and_email(): void
+    {
+        DB::table('roles')->insert([['id' => 1, 'name' => 'Admin']]);
+        DB::table('users')->insert([['id' => 5, 'name' => 'Ali', 'email' => 'ali@x.test', 'role_id' => 1, 'account_status' => 'active']]);
+        $lead = Lead::create(['name' => 'Sara', 'email' => 'sara@reader.test', 'status' => 'contacted', 'assigned_to' => 5]);
+        LeadActivity::create(['lead_id' => $lead->id, 'user_id' => null, 'type' => 'note', 'body' => 'System note']);
+        $note = LeadActivity::create(['lead_id' => $lead->id, 'user_id' => 5, 'type' => 'note', 'body' => 'Call done. Wants editing + KDP, budget ~1500, send proposal Monday.']);
+        $action = ['X-Service-Key' => self::ACTION_KEY];
+
+        // 1. CompanyOS reads people's notes only.
+        $feed = $this->getJson('/api/v1/service/lead-activities?after=0', $this->auth())->assertOk();
+        $feed->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $note->id)->assertJsonPath('data.0.user.name', 'Ali')
+            ->assertJsonPath('meta.next_after', $note->id)->assertJsonPath('meta.has_more', false);
+        $this->getJson('/api/v1/service/lead-activities?after=latest', $this->auth())->assertOk()
+            ->assertJsonCount(0, 'data')->assertJsonPath('meta.next_after', $note->id);
+
+        // 2. It stores a suggestion (once per note); the read key cannot.
+        $body = [
+            'source_activity_id' => $note->id, 'for_user_id' => 5, 'note' => 'Call: wants editing and KDP publishing, budget about $1,500. Proposal due Monday.',
+            'follow_up_at' => '2026-11-17', 'status' => 'proposal', 'email_subject' => 'Your memoir: next steps', 'email_body' => "Hi Sara,\n\nThanks for the call…", 'can_email' => true, 'why' => 'Proposal promised for Monday.',
+        ];
+        $url = "/api/v1/service/actions/leads/{$lead->id}/suggestions";
+        $this->postJson($url, $body, $this->auth())->assertStatus(401);
+        $this->postJson($url, array_merge($body, ['status' => 'customer']), $action)->assertStatus(422);
+        $id = $this->postJson($url, $body, $action)->assertStatus(201)->json('data.suggestion_id');
+        $this->postJson($url, $body, $action)->assertOk()->assertJsonPath('data.duplicate', true);
+
+        // 3. The salesperson presses "Apply & send email" on the lead page (edited email).
+        $this->actingAs(\App\Models\User::find(5));
+        $this->post("/admin/leads/{$lead->id}/ai-suggestions/{$id}", [
+            'action' => 'apply_send', 'note' => $body['note'], 'follow_up_at' => '2026-11-17', 'status' => 'proposal',
+            'email_subject' => 'Your memoir: next steps', 'email_body' => "Hi Sara,\n\nGreat speaking today.",
+        ])->assertRedirect();
+        $lead->refresh();
+        $this->assertSame('proposal', $lead->status);
+        $this->assertSame('2026-11-17', $lead->follow_up_at->toDateString());
+        $this->assertSame('2026-11-15', $lead->last_contact_at->toDateString());
+        $this->assertDatabaseHas('lead_ai_suggestions', ['id' => $id, 'state' => 'applied', 'email_state' => 'requested', 'decided_by' => 5]);
+
+        // The note Apply added is not fed back to CompanyOS.
+        $this->getJson("/api/v1/service/lead-activities?after={$note->id}", $this->auth())->assertOk()->assertJsonCount(0, 'data');
+
+        // 4. CompanyOS picks up the email, sends it and reports back (once).
+        $this->getJson('/api/v1/service/suggestions/outbox', $this->auth())->assertOk()
+            ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.lead.email', 'sara@reader.test')
+            ->assertJsonPath('data.0.body', "Hi Sara,\n\nGreat speaking today.")->assertJsonPath('data.0.sender.name', 'Ali');
+        $result = "/api/v1/service/actions/suggestions/{$id}/email-result";
+        $this->postJson($result, ['sent' => true], $action)->assertOk()->assertJsonPath('data.email_state', 'sent');
+        $this->postJson($result, ['sent' => true], $action)->assertOk()->assertJsonPath('data.duplicate', true);
+        $this->getJson('/api/v1/service/suggestions/outbox', $this->auth())->assertOk()->assertJsonCount(0, 'data');
+        $this->assertStringContainsString('Follow-up email sent', LeadActivity::where('lead_id', $lead->id)->latest('id')->value('body'));
+        $this->getJson("/api/v1/service/lead-activities?after={$note->id}", $this->auth())->assertOk()->assertJsonCount(0, 'data');
+
+        // 5. Already handled: a second Apply is refused.
+        $this->post("/admin/leads/{$lead->id}/ai-suggestions/{$id}", ['action' => 'apply', 'note' => 'again'])->assertSessionHas('error');
+    }
+
+    public function test_newer_suggestion_replaces_a_pending_one_and_email_needs_an_address(): void
+    {
+        DB::table('roles')->insert([['id' => 1, 'name' => 'Admin']]);
+        DB::table('users')->insert([['id' => 5, 'name' => 'Ali', 'email' => 'ali@x.test', 'role_id' => 1, 'account_status' => 'active']]);
+        $lead = Lead::create(['name' => 'No email', 'status' => 'contacted']);
+        $action = ['X-Service-Key' => self::ACTION_KEY];
+        $url = "/api/v1/service/actions/leads/{$lead->id}/suggestions";
+
+        $first = $this->postJson($url, ['source_activity_id' => 1, 'note' => 'first', 'email_subject' => 'S', 'email_body' => 'B', 'can_email' => true], $action)->json('data.suggestion_id');
+        $second = $this->postJson($url, ['source_activity_id' => 2, 'note' => 'second', 'email_subject' => 'S', 'email_body' => 'B', 'can_email' => true], $action)->json('data.suggestion_id');
+        $this->assertDatabaseHas('lead_ai_suggestions', ['id' => $first, 'state' => 'dismissed']);
+        $this->assertDatabaseHas('lead_ai_suggestions', ['id' => $second, 'state' => 'pending', 'can_email' => false]);
+
+        $this->actingAs(\App\Models\User::find(5));
+        $this->post("/admin/leads/{$lead->id}/ai-suggestions/{$second}", ['action' => 'send', 'email_subject' => 'S', 'email_body' => 'B'])->assertSessionHas('error');
+        $this->post("/admin/leads/{$lead->id}/ai-suggestions/{$second}", ['action' => 'dismiss'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('lead_ai_suggestions', ['id' => $second, 'state' => 'dismissed', 'email_state' => 'none']);
+        $this->postJson("/api/v1/service/actions/suggestions/{$second}/email-result", ['sent' => true], $action)->assertStatus(409);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private function auth(): array
@@ -591,6 +683,7 @@ class CompanyOsServiceApiTest extends TestCase
             $table->text('body');
             $table->timestamps();
         });
+        (require base_path('database/migrations/2026_12_08_100000_create_lead_ai_suggestions_table.php'))->up();
         Schema::create('leads', function (Blueprint $table) {
             $table->id();
             $table->string('name');

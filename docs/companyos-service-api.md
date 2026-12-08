@@ -48,7 +48,7 @@ Rate limit: 120 requests per minute.
 |---|---|---|---|
 | GET | `/summary` | `from`, `to` (max 366 days) | Company figures for the range (below) |
 | GET | `/sales` | `from`, `to`, `approval_status`, `status`, `team_id`, paging | Submitted sales (drafts excluded) by `sale_date` |
-| GET | `/leads` | `status`, `source`, `from`/`to` (created), `follow_up_due=1`, paging | Leads (with brand, channel, campaign) |
+| GET | `/leads` | `status`, `source`, `from`/`to` (created), `follow_up_due=1`, `assigned_to` (user id), `open=1` (not customer/lost), paging | Leads (with brand, channel, campaign, AI score, follow-up and last contact dates) |
 | GET | `/leads/stats` | `from`, `to` (required, max 93 days), `tz` (default `Asia/Karachi`), `brand_id`, `channel` (`unknown` = not recorded) | New leads by channel, brand (with channel split), day (in `tz`), status; top campaigns; not-contacted count; follow-ups due; 10 most recent |
 | GET | `/invoices` | `status=unpaid` (default) \| `overdue` \| `all`, paging | Invoices with `amount_paid`, `amount_due` |
 | GET | `/expenses` | `from`, `to`, `category`, paging | Office expenses (PKR) |
@@ -56,11 +56,23 @@ Rate limit: 120 requests per minute.
 | GET | `/events` | `after` (last id seen, default 0), `limit` (default 100, max 500) | New events in id order |
 | GET | `/sales-team` | `tz` (default `Asia/Karachi`), `days` (7–365, default 90) | Active Agents and Managers: team ids (with sub/parent team), brand ids of those teams, `load` (open leads, hot open, new today, overdue follow-ups) and `performance` over `days` (leads assigned/won, approved non-refunded sales count/amount/biggest). Open = not customer/lost |
 
+| GET | `/lead-activities` | `after` (last id seen; `latest` = only return the newest id), `limit` (max 200) | Lead timeline notes written by people (not system notes, not notes a suggestion added), oldest first, with lead status and author. `meta.next_after`, `meta.has_more` |
+| GET | `/suggestions/outbox` | — | "After the call" emails a salesperson asked to send (`email_state=requested`): lead, subject, body, sender |
+
 Action endpoint (action key) for lead assignment:
 
 | Method | Path | Body | Does |
 |---|---|---|---|
 | POST | `/actions/leads/{id}/assign` | `user_id`, `reason?`, `only_if_unassigned?` (default true), `actor_email?` | Sets `assigned_to` and adds a timeline note with the reason. Same person again → `duplicate: true`. Owned by someone else and `only_if_unassigned` → 409 `ALREADY_ASSIGNED`. Inactive user → 422 `USER_NOT_AVAILABLE` |
+
+Action endpoints (action key) for "After the call":
+
+| Method | Path | Body | Does |
+|---|---|---|---|
+| POST | `/actions/leads/{id}/suggestions` | `source_activity_id`, `for_user_id?`, `note`, `follow_up_at?` (Y-m-d), `status?` (contacted\|follow_up\|proposal\|lost), `email_subject?`, `email_body?`, `can_email?`, `why?` | Stores a suggestion shown on the lead page. One per source note (`duplicate: true`); a newer one replaces a pending older one. Changes nothing on the lead |
+| POST | `/actions/suggestions/{id}/email-result` | `sent` (bool), `error?` | Marks the requested email sent (adds a timeline note, sets last contact) or failed (shown on the lead page with "Try sending again"). 409 if no email was requested |
+
+On the lead page (`admin.leads.ai-suggestions.decide`) the salesperson can edit the suggestion and press **Apply** (adds the note as a contact, sets follow-up and status), **Apply & send email** (also asks CompanyOS to send it from the brand inbox), or **Dismiss**. Table: `lead_ai_suggestions` (migration `2026_12_08_100000`); the lead page works without it until the migration runs.
 
 ### `/summary` definitions
 

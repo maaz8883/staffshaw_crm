@@ -92,12 +92,18 @@ class ServiceDataController extends Controller
             'status' => 'nullable|in:'.implode(',', Lead::STATUSES),
             'source' => 'nullable|string|max:50',
             'follow_up_due' => 'nullable|boolean',
+            'assigned_to' => 'nullable|integer|min:1',
+            'open' => 'nullable|boolean',
         ]);
         if ($errors) {
             return $errors;
         }
 
         $query = Lead::query()->with(['team:id,name', 'brand:id,name'])->orderByDesc('id');
+
+        // One salesperson's leads, and/or only leads still being worked (not customer/lost).
+        $query->when($request->filled('assigned_to'), fn ($q) => $q->where('assigned_to', (int) $request->query('assigned_to')))
+            ->when($request->boolean('open'), fn ($q) => $q->whereNotIn('status', ['customer', 'lost']));
 
         if ($request->boolean('follow_up_due')) {
             $query->whereNotNull('follow_up_at')
