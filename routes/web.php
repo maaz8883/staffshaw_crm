@@ -234,6 +234,7 @@ Route::prefix('admin')->group(function () {
 
         // ── Admin + Agent + Manager: Sales Performance (targets) ─────────────
         Route::middleware('role:Admin,Agent,Manager')->group(function () {
+            Route::get('my-day', [\App\Http\Controllers\Admin\MyDayController::class, 'index'])->name('admin.my-day');
             Route::get('targets',                      [TargetController::class, 'index'])->name('admin.targets.index');
             Route::post('targets/team/{team}',         [TargetController::class, 'setTeamTarget'])->name('admin.targets.team');
             Route::post('targets/sub-team/{team}',     [TargetController::class, 'setSubTeamHeadTarget'])->name('admin.targets.sub-team');

@@ -614,6 +614,55 @@ class CompanyOsServiceApiTest extends TestCase
         ], $overrides));
     }
 
+    public function test_my_day_sorts_a_salespersons_open_leads_into_sections(): void
+    {
+        DB::table('roles')->insert([['id' => 1, 'name' => 'Admin'], ['id' => 2, 'name' => 'Agent']]);
+        DB::table('users')->insert([
+            ['id' => 5, 'name' => 'Ali Khan', 'email' => 'ali@x.test', 'role_id' => 2, 'account_status' => 'active'],
+            ['id' => 6, 'name' => 'Bilal', 'email' => 'bilal@x.test', 'role_id' => 2, 'account_status' => 'active'],
+        ]);
+        $mk = fn (string $name, array $attrs = []) => Lead::forceCreate(array_merge(['name' => $name, 'status' => 'contacted', 'assigned_to' => 5, 'last_contact_at' => '2026-11-14'], $attrs));
+        $mk('Meeting Mo', ['ai_meeting_at' => '2026-11-15 14:00:00', 'ai_meeting_note' => 'KDP questions']);
+        $mk('Handoff Hal', ['ai_stage' => 'handoff', 'ai_next_step' => 'Asked for a price']);
+        $mk('Late Fiona', ['follow_up_at' => '2026-11-12']);
+        $mk('Hot Hana', ['ai_score' => 'hot', 'ai_interest' => 85]);
+        $mk('New Ned', ['status' => 'new_lead', 'last_contact_at' => null]);
+        $mk('Quiet Quinn', ['last_contact_at' => '2026-11-05']);
+        $mk('Fine Fred');
+        $mk('Client Cara', ['status' => 'customer', 'follow_up_at' => '2026-11-10']);
+        $mk('Other Olga', ['assigned_to' => 6, 'follow_up_at' => '2026-11-10']);
+        $noted = $mk('Noted Nora', ['follow_up_at' => '2026-11-10']);
+        DB::table('lead_ai_suggestions')->insert(['lead_id' => $noted->id, 'source_activity_id' => 1, 'for_user_id' => 5, 'note' => 'x', 'state' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+
+        $day = app(\App\Services\MyDay::class)->build(5);
+        $names = fn (string $key) => $day['sections'][$key]['items']->map(fn ($r) => $r['lead']->name)->all();
+
+        $this->assertSame('2026-11-15', $day['date']);
+        $this->assertSame(8, $day['open']);
+        $this->assertSame(['Meeting Mo'], $names('calls'));
+        $this->assertStringStartsWith('07:00 PM PKT (09:00 AM New York) — KDP questions', $day['sections']['calls']['items'][0]['why']);
+        $this->assertSame(['Noted Nora'], $names('confirm'));
+        $this->assertSame(['Handoff Hal'], $names('waiting'));
+        $this->assertSame('Asked for a price', $day['sections']['waiting']['items'][0]['why']);
+        $this->assertSame(['Late Fiona'], $names('follow_ups'));
+        $this->assertSame('3 days overdue', $day['sections']['follow_ups']['items'][0]['why']);
+        $this->assertSame(['Hot Hana', 'New Ned'], $names('call_first'));
+        $this->assertSame(['Quiet Quinn'], $names('quiet'));
+        $this->assertSame('Last contact 10 days ago', $day['sections']['quiet']['items'][0]['why']);
+        $this->assertSame(7, $day['total']);
+
+        // The page (inside a bare layout: the real sidebar needs tables this test schema does not have).
+        // A salesperson sees their own day only, even if they ask for someone else's.
+        $layoutDir = sys_get_temp_dir().'/myday-test-views';
+        @mkdir($layoutDir.'/admin', 0777, true);
+        file_put_contents($layoutDir.'/admin/layout.blade.php', "@yield('content')");
+        app('view')->getFinder()->prependLocation($layoutDir);
+        $this->actingAs(\App\Models\User::find(6));
+        $this->get('/admin/my-day?user=5')->assertOk()->assertSee('Other Olga')->assertDontSee('Late Fiona');
+        $this->actingAs(\App\Models\User::find(5));
+        $this->get('/admin/my-day')->assertOk()->assertSee('Good day, Ali')->assertSee('Late Fiona')->assertSee('Gone quiet')->assertDontSee('Client Cara');
+    }
+
     private function createSchema(): void
     {
         Schema::create('teams', function (Blueprint $table) {
@@ -621,6 +670,13 @@ class CompanyOsServiceApiTest extends TestCase
             $table->string('name');
             $table->unsignedBigInteger('company_id')->nullable();
             $table->unsignedBigInteger('parent_team_id')->nullable();
+            $table->unsignedBigInteger('team_head_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('team_heads', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('team_id');
+            $table->unsignedBigInteger('user_id');
             $table->timestamps();
         });
         Schema::create('brand_team', function (Blueprint $table) {

@@ -102,6 +102,14 @@
                 </a>
             </li>
 
+            @if(auth()->user()?->hasRole(['Admin', 'Manager', 'Agent']))
+            <li class="nav-item">
+                <a class="nav-link {{ request()->routeIs('admin.my-day') ? 'active' : '' }}" href="{{ route('admin.my-day') }}" title="My Day">
+                    <i class="bi bi-sunrise"></i> <span class="nav-label">My Day</span>
+                </a>
+            </li>
+            @endif
+
             @if(! $isPpc && ! $isIt && ! $isHr)
             @if(! $isProduction)
             <li class="nav-item">

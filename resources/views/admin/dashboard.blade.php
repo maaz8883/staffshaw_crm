@@ -27,6 +27,10 @@
     $isProjectManagerDash = isset($isProjectManagerView) && $isProjectManagerView;
 @endphp
 
+@if(auth()->user()->hasRole('Agent') && ! $isProjectManagerDash)
+    @include('admin.partials.my-day-strip')
+@endif
+
 @include('admin.partials.crm-overview')
 
 @if($isProjectManagerDash)
