@@ -517,23 +517,10 @@ class SaleDisputeController extends Controller
             $memberIds = \App\Models\User::whereIn('sub_team_head_id', $subTeamHeadIds)
                 ->pluck('id')->push($user->id)->unique()->values()->all();
 
-            return $query->where(function (Builder $q) use ($memberIds, $user) {
-                $q->whereIn('user_id', $memberIds);
-                if ($user->team_id) {
-                    $q->orWhere(function (Builder $q2) use ($user) {
-                        $q2->whereNull('user_id')->where('team_id', $user->team_id);
-                    });
-                }
-            });
+            // Unassigned imports are left to the team head / admins (see SaleController::baseQuery).
+            return $query->whereIn('user_id', $memberIds);
         }
 
-        return $query->where(function (Builder $q) use ($user) {
-            $q->where('user_id', $user->id);
-            if ($user->team_id) {
-                $q->orWhere(function (Builder $q2) use ($user) {
-                    $q2->whereNull('user_id')->where('team_id', $user->team_id);
-                });
-            }
-        });
+        return $query->where('user_id', $user->id);
     }
 }

@@ -64,7 +64,8 @@ class SaleController extends Controller
             $subTeamHeadIds = \App\Models\SubTeamHead::where('user_id', $user->id)->pluck('id');
 
             if ($subTeamHeadIds->isNotEmpty()) {
-                // Sub-Team Head: own sales + all members under any of their seats + unassigned on team
+                // Sub-Team Head: own sales + all members under any of their seats.
+                // Unassigned imports (no CRM user) are left to the team head / admins.
                 $subTeamMemberIds = \App\Models\User::whereIn('sub_team_head_id', $subTeamHeadIds)
                     ->pluck('id')
                     ->push($user->id)
@@ -72,24 +73,11 @@ class SaleController extends Controller
                     ->values()
                     ->all();
 
-                $query->where(function ($q) use ($subTeamMemberIds, $user) {
-                    $q->whereIn('user_id', $subTeamMemberIds);
-                    if ($user->team_id) {
-                        $q->orWhere(function ($q2) use ($user) {
-                            $q2->whereNull('user_id')->where('team_id', $user->team_id);
-                        });
-                    }
-                });
+                $query->whereIn('user_id', $subTeamMemberIds);
             } else {
-                // Regular Agent: own sales + unassigned imports on their team
-                $query->where(function ($q) use ($user) {
-                    $q->where('user_id', $user->id);
-                    if ($user->team_id) {
-                        $q->orWhere(function ($q2) use ($user) {
-                            $q2->whereNull('user_id')->where('team_id', $user->team_id);
-                        });
-                    }
-                });
+                // Regular Agent: own sales only (not the team's unassigned imports — those are
+                // other people's history, e.g. sales of staff who have no CRM account).
+                $query->where('user_id', $user->id);
             }
         }
 
@@ -953,11 +941,6 @@ class SaleController extends Controller
         if (AuthScope::seesAllMoney()) return;
         if ($sale->user_id !== null && (int) $sale->user_id === (int) $user->id) return;
 
-        // Unassigned imports on the viewer's team
-        if ($sale->user_id === null && $sale->team_id && (int) $user->team_id === (int) $sale->team_id) {
-            return;
-        }
-
         // Requirement 6.5 — Project Manager: only sales from their approved (joined) teams
         if ($this->isProjectManager()) {
             if ($sale->team_id && $user->approvedTeamIdsWithSubTeams()->contains((int) $sale->team_id)) {
@@ -1000,12 +983,13 @@ class SaleController extends Controller
             return true;
         }
 
-        // Unassigned imports: team lead (or anyone on that team who can import) may assign an agent.
+        // Unassigned imports: the team lead (or a project manager on that team) may assign an agent.
+        // Agents may not — they would see other people's sales and could claim them.
         if ($sale->user_id === null && $sale->team_id) {
             if (Team::headedBy($user->id)->where('id', $sale->team_id)->exists()) {
                 return true;
             }
-            if ((int) $user->team_id === (int) $sale->team_id && $user->hasRole([Role::AGENT, Role::PROJECT_MANAGER])) {
+            if ((int) $user->team_id === (int) $sale->team_id && $user->hasRole(Role::PROJECT_MANAGER)) {
                 return true;
             }
         }

@@ -663,6 +663,55 @@ class CompanyOsServiceApiTest extends TestCase
         $this->get('/admin/my-day')->assertOk()->assertSee('Good day, Ali')->assertSee('Late Fiona')->assertSee('Gone quiet')->assertDontSee('Client Cara');
     }
 
+    public function test_an_agent_sees_only_their_own_sales_not_the_teams_unassigned_imports(): void
+    {
+        DB::table('roles')->insert([['id' => 1, 'name' => 'Admin'], ['id' => 2, 'name' => 'Agent']]);
+        DB::table('teams')->insert(['id' => 13, 'name' => 'Team SS', 'team_head_id' => 9]);
+        DB::table('users')->insert([
+            ['id' => 9, 'name' => 'Head', 'email' => 'head@x.test', 'role_id' => 2, 'team_id' => 13, 'sub_team_head_id' => null],
+            ['id' => 21, 'name' => 'Emmanuel', 'email' => 'em@x.test', 'role_id' => 2, 'team_id' => 13, 'sub_team_head_id' => null],
+            ['id' => 22, 'name' => 'Sub Head', 'email' => 'sub@x.test', 'role_id' => 2, 'team_id' => 13, 'sub_team_head_id' => null],
+            ['id' => 23, 'name' => 'Member', 'email' => 'mem@x.test', 'role_id' => 2, 'team_id' => 13, 'sub_team_head_id' => 1],
+        ]);
+        DB::table('sub_team_heads')->insert(['id' => 1, 'team_id' => 13, 'user_id' => 22]);
+        $sale = fn (?int $userId, string $client) => Sale::forceCreate(['title' => 'Book', 'client_name' => $client, 'amount' => 500, 'user_id' => $userId, 'team_id' => 13, 'sales_agent_name' => $userId ? null : 'Manu']);
+        $own = $sale(21, 'Own client');
+        $unassigned = $sale(null, 'Imported client');
+        $sale(23, 'Member client');
+        $sale(9, 'Head client');
+
+        $call = function (string $class, string $method, int $userId, ...$args) {
+            \Illuminate\Support\Facades\Auth::setUser(\App\Models\User::find($userId));
+            $m = new \ReflectionMethod($class, $method);
+            $m->setAccessible(true);
+
+            return $m->invoke(app($class), ...$args);
+        };
+        $clients = fn (string $class, string $method, int $userId) => $call($class, $method, $userId)->orderBy('sales.id')->pluck('client_name')->all();
+        $sales = \App\Http\Controllers\Admin\SaleController::class;
+        $disputes = \App\Http\Controllers\Admin\SaleDisputeController::class;
+
+        // Agent: own sale only, on the Sales list and on Disputes.
+        $this->assertSame(['Own client'], $clients($sales, 'baseQuery', 21));
+        $this->assertSame(['Own client'], $clients($disputes, 'scopedSales', 21));
+        // Sub-team head: own + members, not the unassigned import.
+        $this->assertSame(['Member client'], $clients($sales, 'baseQuery', 22));
+        $this->assertSame(['Member client'], $clients($disputes, 'scopedSales', 22));
+        // Team head: the whole team, unassigned imports included.
+        $this->assertCount(4, $clients($sales, 'baseQuery', 9));
+
+        // The agent cannot open or claim the unassigned import by URL; the team head can.
+        $call($sales, 'authorizeView', 21, $own);
+        try {
+            $call($sales, 'authorizeView', 21, $unassigned);
+            $this->fail('Agent opened an unassigned import');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+        $this->assertFalse($call($sales, 'userCanEditSale', 21, $unassigned));
+        $this->assertTrue($call($sales, 'userCanEditSale', 9, $unassigned));
+    }
+
     private function createSchema(): void
     {
         Schema::create('teams', function (Blueprint $table) {
@@ -723,7 +772,14 @@ class CompanyOsServiceApiTest extends TestCase
             $table->unsignedBigInteger('role_id')->nullable();
             $table->unsignedBigInteger('team_id')->nullable();
             $table->unsignedBigInteger('sub_team_id')->nullable();
+            $table->unsignedBigInteger('sub_team_head_id')->nullable();
             $table->string('account_status')->default('active');
+            $table->timestamps();
+        });
+        Schema::create('sub_team_heads', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('team_id')->nullable();
+            $table->unsignedBigInteger('user_id');
             $table->timestamps();
         });
         Schema::create('roles', function (Blueprint $table) {
