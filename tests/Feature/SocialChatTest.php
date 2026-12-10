@@ -6,8 +6,11 @@ use App\Models\Lead;
 use App\Models\SocialAccount;
 use App\Models\SocialChat;
 use App\Models\SocialMessage;
+use App\Models\User;
+use App\Notifications\SocialChatNeedsPersonNotification;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -64,6 +67,25 @@ class SocialChatTest extends TestCase
             $t->json('payload')->nullable();
             $t->timestamp('occurred_at')->nullable();
         });
+        Schema::create('roles', function (Blueprint $t) {
+            $t->id();
+            $t->string('name');
+        });
+        Schema::create('users', function (Blueprint $t) {
+            $t->id();
+            $t->string('name');
+            $t->string('email');
+            $t->unsignedBigInteger('role_id');
+            $t->unsignedBigInteger('team_id')->nullable();
+            $t->string('account_status')->default('active');
+            $t->timestamps();
+        });
+        Schema::create('team_heads', function (Blueprint $t) {
+            $t->unsignedBigInteger('team_id');
+            $t->unsignedBigInteger('user_id');
+        });
+        Schema::table('teams', fn (Blueprint $t) => $t->unsignedBigInteger('team_head_id')->nullable());
+        Notification::fake();
         DB::table('brands')->insert(['id' => 1, 'name' => 'orbit']);
         DB::table('teams')->insert(['id' => 13, 'name' => 'Team SS']);
         DB::table('brand_team')->insert(['brand_id' => 1, 'team_id' => 13]);
@@ -96,6 +118,41 @@ class SocialChatTest extends TestCase
         // Disconnecting empties the brand.
         $this->postJson('/api/v1/service/actions/social-accounts', ['brand_id' => 1, 'accounts' => []], self::ACT)->assertOk();
         $this->assertSame(0, SocialAccount::count());
+    }
+
+    private function user(string $role, ?int $teamId = null): User
+    {
+        $roleId = DB::table('roles')->where('name', $role)->value('id') ?? DB::table('roles')->insertGetId(['name' => $role]);
+        $id = DB::table('users')->insertGetId(['name' => $role, 'email' => strtolower($role).uniqid().'@x.test', 'role_id' => $roleId, 'team_id' => $teamId]);
+
+        return User::findOrFail($id);
+    }
+
+    public function test_a_chat_that_needs_a_person_alerts_the_right_people_once(): void
+    {
+        $ppc = $this->user('PPC', 13);
+        $otherPpc = $this->user('PPC', 99);
+        $head = $this->user('Agent', 13);
+        DB::table('team_heads')->insert(['team_id' => 13, 'user_id' => $head->id]);
+        $agent = $this->user('Agent', 13);
+        $admin = $this->user('Admin');
+
+        $m = $this->message('m1');
+        $chat = SocialChat::sole();
+        $body = ['for_message_id' => $m->id, 'needs_person' => true, 'note' => 'Asked for a price twice.'];
+        $url = "/api/v1/service/actions/social-chats/{$chat->id}/draft";
+        $this->postJson($url, $body, self::ACT)->assertOk();
+
+        Notification::assertSentToTimes($ppc, SocialChatNeedsPersonNotification::class, 1);
+        Notification::assertSentTo($head, SocialChatNeedsPersonNotification::class, fn ($n, $via) => $via === ['database', 'mail']);
+        Notification::assertSentTo($admin, SocialChatNeedsPersonNotification::class, fn ($n, $via) => $via === ['database']);
+        Notification::assertNotSentTo([$otherPpc, $agent], SocialChatNeedsPersonNotification::class);
+
+        // Another draft for the same wait adds no alert. In tests the first request's after-response
+        // work runs again, so exactly that one repeat is expected (two would mean a new alert).
+        Notification::fake();
+        $this->postJson($url, $body, self::ACT)->assertOk();
+        Notification::assertSentToTimes($ppc, SocialChatNeedsPersonNotification::class, 1);
     }
 
     public function test_a_chat_waits_for_a_draft_until_one_is_stored(): void

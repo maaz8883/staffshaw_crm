@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\SocialAccount;
 use App\Models\SocialChat;
 use App\Models\SocialMessage;
+use App\Services\SocialChatAlert;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -98,6 +99,12 @@ class ServiceSocialChatController extends Controller
             'auto' => 'nullable|boolean',
         ]);
 
+        $wasWaiting = (bool) $chat->needs_person;
+        if ($chat->auto_replies >= SocialChat::MAX_AUTO_REPLIES && ! $d['needs_person']) {
+            $d['needs_person'] = true;
+            $d['note'] = 'The limit of automatic replies was reached.';
+        }
+
         $chat->fill([
             'draft_for_message_id' => $d['for_message_id'],
             'draft_text' => $d['reply'] ?? null,
@@ -117,6 +124,17 @@ class ServiceSocialChatController extends Controller
                 $this->queueAuto($chat, $d);
             }
         });
+
+        // Once per wait, and after the response so a slow mail server never holds up CompanyOS.
+        if ($chat->needs_person && ! $wasWaiting) {
+            dispatch(function () use ($chat) {
+                try {
+                    SocialChatAlert::send($chat->fresh());
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            })->afterResponse();
+        }
 
         return response()->json(['data' => ['lead_id' => $chat->lead_id]]);
     }
