@@ -30,7 +30,7 @@ Check Meta's current documentation for exact menu names and permissions.
 
 Off by default. In CompanyOS open the brand's settings (AI Sales → Brands) and set Social chats to Automatic. The CRM queues an AI draft by itself only when it
 is not marked for a person, no person has stepped into the chat (CRM Send or Meta inbox), fewer than 15 automatic
-replies were sent, and no newer message arrived. The first automatic reply says it is from a virtual assistant.
+replies were sent, and no newer message arrived. The first automatic reply ends with "(automated reply)".
 
 ## Brand accounts
 
