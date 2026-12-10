@@ -47,6 +47,12 @@ return [
         'api_key' => env('ORBIT_BRIEF_API_KEY'),
     ],
 
+    // Messenger / Instagram webhook (App Dashboard values).
+    'meta' => [
+        'app_secret' => env('META_APP_SECRET'),
+        'verify_token' => env('META_VERIFY_TOKEN'),
+    ],
+
     // CompanyOS hub (header X-Service-Key): read-only /api/v1/service/* and,
     // with a separate key, /api/v1/service/actions/* for approved agent actions.
     'companyos' => [

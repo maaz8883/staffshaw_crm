@@ -13,8 +13,11 @@ use App\Http\Controllers\Api\Service\ServiceEventController;
 use App\Http\Controllers\Api\Service\ServiceLeadController;
 use App\Http\Controllers\Api\Service\ServiceLeadStatsController;
 use App\Http\Controllers\Api\Service\ServiceSalesTeamController;
+use App\Http\Controllers\Api\Service\ServiceSocialChatController;
+use App\Http\Controllers\Api\Service\ServiceSocialController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\Webhooks\MetaWebhookController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -61,6 +64,15 @@ Route::middleware(['service.key', 'throttle:120,1'])->prefix('v1/service')->grou
     Route::get('lead-activities', [ServiceAfterCallController::class, 'activities']);
     Route::get('suggestions/outbox', [ServiceAfterCallController::class, 'outbox']);
     Route::get('events', [ServiceEventController::class, 'index']);
+    Route::get('social-messages', [ServiceSocialController::class, 'messages']);
+    Route::get('social-chats/pending', [ServiceSocialChatController::class, 'pending']);
+    Route::get('social-chats/outbox', [ServiceSocialChatController::class, 'outbox']);
+});
+
+// Meta webhook (Messenger + Instagram). Signed by Meta; see docs/meta-webhook.md
+Route::withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class.':api')->prefix('v1/webhooks')->group(function () {
+    Route::get('meta', [MetaWebhookController::class, 'verify']);
+    Route::post('meta', [MetaWebhookController::class, 'receive']);
 });
 
 // Brand websites → CRM: form leads (X-Brand-Key per brand). See docs/lead-intake.md
@@ -74,6 +86,9 @@ Route::middleware(['service.key:action', 'throttle:60,1'])->prefix('v1/service/a
     Route::post('leads/{lead}/suggestions', [ServiceAfterCallController::class, 'storeSuggestion'])->whereNumber('lead');
     Route::post('suggestions/{suggestion}/email-result', [ServiceAfterCallController::class, 'emailResult'])->whereNumber('suggestion');
     Route::post('leads', [ServiceLeadController::class, 'storeFromEmail']);
+    Route::post('social-accounts', [ServiceSocialChatController::class, 'setAccounts']);
+    Route::post('social-chats/{chat}/draft', [ServiceSocialChatController::class, 'storeDraft'])->whereNumber('chat');
+    Route::post('social-chats/{chat}/send-result', [ServiceSocialChatController::class, 'sendResult'])->whereNumber('chat');
 });
 
 // Public API - no token required

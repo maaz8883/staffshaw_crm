@@ -110,6 +110,14 @@
             </li>
             @endif
 
+            @if(auth()->user()?->hasRole(['Admin', 'Manager', 'Agent', 'PPC']))
+            <li class="nav-item">
+                <a class="nav-link {{ request()->routeIs('admin.social-chats.*') ? 'active' : '' }}" href="{{ route('admin.social-chats.index') }}" title="Social Chats">
+                    <i class="bi bi-chat-dots"></i> <span class="nav-label">Social Chats</span>
+                </a>
+            </li>
+            @endif
+
             @if(! $isPpc && ! $isIt && ! $isHr)
             @if(! $isProduction)
             <li class="nav-item">

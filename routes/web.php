@@ -232,6 +232,15 @@ Route::prefix('admin')->group(function () {
             Route::get('reports/expenses', [ReportController::class, 'expenses'])->name('admin.reports.expenses');
         });
 
+        // ── Social chats (Messenger / Instagram). Rows are limited by SocialChatAccess.
+        Route::middleware('role:Admin,Manager,Agent,PPC')->group(function () {
+            Route::get('social-chats', [\App\Http\Controllers\Admin\SocialChatController::class, 'index'])->name('admin.social-chats.index');
+            Route::get('social-chats/{chat}', [\App\Http\Controllers\Admin\SocialChatController::class, 'show'])->name('admin.social-chats.show');
+            Route::post('social-chats/{chat}/send', [\App\Http\Controllers\Admin\SocialChatController::class, 'send'])->name('admin.social-chats.send');
+            Route::post('social-chats/{chat}/ai', [\App\Http\Controllers\Admin\SocialChatController::class, 'toggleAi'])->name('admin.social-chats.ai');
+            Route::post('social-chats/{chat}/resume-auto', [\App\Http\Controllers\Admin\SocialChatController::class, 'resumeAuto'])->name('admin.social-chats.resume-auto');
+        });
+
         // ── Admin + Agent + Manager: Sales Performance (targets) ─────────────
         Route::middleware('role:Admin,Agent,Manager')->group(function () {
             Route::get('my-day', [\App\Http\Controllers\Admin\MyDayController::class, 'index'])->name('admin.my-day');
