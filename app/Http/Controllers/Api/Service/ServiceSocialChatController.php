@@ -62,6 +62,7 @@ class ServiceSocialChatController extends Controller
             if (! $latest || $latest->direction !== 'in' || (int) $chat->draft_for_message_id === $latest->id) {
                 continue;
             }
+            $chat->releaseAutoLimits();
             $out[] = [
                 'id' => $chat->id,
                 'platform' => $chat->platform,

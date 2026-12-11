@@ -224,6 +224,31 @@ class SocialChatTest extends TestCase
         $this->assertSame('Hello!', $chat->fresh()->draft_text);
     }
 
+    public function test_automatic_replies_come_back_after_quiet_hours_and_on_a_new_day(): void
+    {
+        $this->travelTo(now('Asia/Karachi')->setTime(15, 0));
+        $this->message('staff', 'out', 60 * 4);
+        $this->message('m1', 'in', 1);
+        $chat = SocialChat::sole();
+        $this->assertTrue($chat->human_took_over);
+        $pending = fn () => $this->getJson('/api/v1/service/social-chats/pending', self::READ);
+
+        // Staff last wrote four hours ago.
+        $pending()->assertJsonPath('data.0.can_auto', true);
+
+        // Today's limit holds until tomorrow.
+        $chat->refresh()->update(['auto_replies' => SocialChat::MAX_AUTO_REPLIES, 'reply_requested_at' => now()->subHour()]);
+        $pending()->assertJsonPath('data.0.can_auto', false);
+        $chat->refresh()->update(['reply_requested_at' => now()->subDay()]);
+        $pending()->assertJsonPath('data.0.can_auto', true);
+        $this->assertSame(0, (int) $chat->fresh()->auto_replies);
+
+        // A recent staff message still keeps the AI out.
+        $this->message('staff2', 'out', 10);
+        $this->message('m2', 'in', 0);
+        $pending()->assertJsonPath('data.0.can_auto', false);
+    }
+
     public function test_auto_never_sends_a_stale_or_needs_person_draft(): void
     {
         $old = $this->message('m1', 'in', 5);

@@ -11,8 +11,11 @@ class SocialChat extends Model
     /** Meta allows a free reply for this long after the person's last message. */
     public const REPLY_WINDOW_HOURS = 24;
 
-    /** After this many automatic replies a person has to look at the chat. */
+    /** After this many automatic replies in one day (Pakistan time) a person has to look at the chat. */
     public const MAX_AUTO_REPLIES = 15;
+
+    /** After a person stepped in, automatic replies come back once staff have been quiet this long. */
+    public const TAKEOVER_QUIET_HOURS = 3;
 
     protected $guarded = ['id'];
 
@@ -42,6 +45,27 @@ class SocialChat extends Model
             ->where('platform', $this->platform)
             ->where('account_id', $this->account_id)
             ->where('contact_id', $this->contact_id);
+    }
+
+    /** Lifts the automatic-reply blocks that have run out: yesterday's count, and an old takeover. */
+    public function releaseAutoLimits(): void
+    {
+        $today = now('Asia/Karachi')->startOfDay();
+        if ($this->auto_replies > 0 && ($this->reply_requested_at === null || $this->reply_requested_at->lt($today))) {
+            $this->auto_replies = 0;
+        }
+
+        if ($this->human_took_over) {
+            $quietSince = now()->subHours(self::TAKEOVER_QUIET_HOURS);
+            // A reply queued in the CRM counts too, even before it is sent.
+            $recent = ($this->reply_requested_at !== null && $this->reply_requested_at->gt($quietSince))
+                || $this->messages()->where('direction', 'out')->where('sent_at', '>', $quietSince)->exists();
+            $this->human_took_over = $recent;
+        }
+
+        if ($this->isDirty()) {
+            $this->save();
+        }
     }
 
     public function replyWindowOpen(): bool

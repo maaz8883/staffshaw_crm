@@ -52,10 +52,10 @@
                 <button class="btn btn-primary" type="submit"><i class="bi bi-send"></i> Send</button>
             </form>
         @endif
-        @if($canReply && $chat->human_took_over)
+        @if($canReply && ($chat->human_took_over || $chat->auto_replies >= \App\Models\SocialChat::MAX_AUTO_REPLIES))
             <form method="POST" action="{{ route('admin.social-chats.resume-auto', $chat) }}" class="mt-2">
                 @csrf
-                <span class="small text-muted">A person is handling this chat, so nothing is sent automatically.</span>
+                <span class="small text-muted">{{ $chat->human_took_over ? 'A person is handling this chat, so nothing is sent automatically.' : 'The limit of automatic replies for today was reached.' }}</span>
                 <button class="btn btn-sm btn-link p-0 align-baseline" type="submit">Let AI reply automatically again</button>
             </form>
         @endif
