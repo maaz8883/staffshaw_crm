@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\Service\ServiceLeadStatsController;
 use App\Http\Controllers\Api\Service\ServiceSalesTeamController;
 use App\Http\Controllers\Api\Service\ServiceSocialChatController;
 use App\Http\Controllers\Api\Service\ServiceSocialController;
+use App\Http\Controllers\Api\Service\ServiceTrelloController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\Webhooks\MetaWebhookController;
@@ -67,6 +68,9 @@ Route::middleware(['service.key', 'throttle:120,1'])->prefix('v1/service')->grou
     Route::get('social-messages', [ServiceSocialController::class, 'messages']);
     Route::get('social-chats/pending', [ServiceSocialChatController::class, 'pending']);
     Route::get('social-chats/outbox', [ServiceSocialChatController::class, 'outbox']);
+    Route::get('trello/boards', [ServiceTrelloController::class, 'boards']);
+    Route::get('trello/boards/{boardId}', [ServiceTrelloController::class, 'board']);
+    Route::get('trello/search', [ServiceTrelloController::class, 'search']);
 });
 
 // Meta webhook (Messenger + Instagram). Signed by Meta; see docs/meta-webhook.md

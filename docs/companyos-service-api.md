@@ -140,3 +140,12 @@ event. All current create, approve and refund paths save models one by one.
 | `database/migrations/2026_11_27_100000_create_outbox_events_table.php` | Events table |
 | `tests/Feature/CompanyOsServiceApiTest.php` | Tests (`php artisan test --filter=CompanyOsServiceApiTest`) |
 | `docs/companyos-service-api.postman_collection.json` | Postman collection |
+
+## Trello (client work, read-only)
+
+Uses each team's existing Trello connection. Nothing is created or changed in Trello; card
+descriptions, comments and attachments are never returned. Answers are cached for a minute.
+
+- `GET /trello/boards?team_id=` — open boards of each connected team (`team_id` optional).
+- `GET /trello/boards/{boardId}?team_id=` — the board's lists and open cards: name, due, `due_complete`, labels, members, last activity, link.
+- `GET /trello/search?q=&team_id=` — cards and boards matching `q` (2–100 characters).
